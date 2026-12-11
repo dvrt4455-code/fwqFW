@@ -31,7 +31,7 @@ object Tactics {
     private const val CLOSE_HIT_DISTANCE = 5.5f
 
     // inside this distance a sword hit is possible, no need to rod first
-    private const val SWORD_RANGE = 3.2f
+    const val SWORD_RANGE = 3.5f
 
     // ---------- rod hit gate ----------
 

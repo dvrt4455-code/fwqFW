@@ -106,7 +106,7 @@ object Mouse {
         // still getting the rod hit in, or playing passive: only swing when they are actually in reach
         if (Adaptive.isRetreating() || Tactics.gateSince != 0L) {
             val opp = DuckDueller.bot?.opponent()
-            if (opp == null || EntityUtils.getDistanceNoY(player, opp) > 3.4f) return true
+            if (opp == null || EntityUtils.getDistanceNoY(player, opp) > Tactics.SWORD_RANGE + 0.1f) return true
         }
         return false
     }

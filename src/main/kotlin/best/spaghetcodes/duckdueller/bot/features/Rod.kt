@@ -13,6 +13,9 @@ import net.minecraft.client.Minecraft
 import net.minecraft.entity.player.EntityPlayer
 import kotlin.math.atan
 
+// start rodding from this far away
+private const val FAR_CAST = 9.0f
+
 interface Rod {
 
     private val mc_: Minecraft
@@ -49,6 +52,10 @@ interface Rod {
                 waitForRodAim(seq, System.currentTimeMillis() + 220) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
+                        if (opponentInMelee()) {
+                            abortRod()
+                            return@whenClickReady
+                        }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
                         Mouse.rClick(r)
@@ -102,9 +109,30 @@ interface Rod {
         // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
         TimeUtils.setTimeout(fun () {
             if (StateManager.state != StateManager.States.PLAYING) return
+            // the gate let go (they walked into sword range): stay on the sword
+            if (Tactics.gateSince == 0L || opponentInMelee()) return
             val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
         }, RandomUtils.randomIntInRange(55, 70))
+    }
+
+    private fun opponentInMelee(): Boolean {
+        val opp = DuckDueller.bot?.opponent() ?: return false
+        val me = mc_.thePlayer ?: return false
+        return EntityUtils.getDistanceNoY(me, opp) <= Tactics.SWORD_RANGE
+    }
+
+    /**
+     * Drop everything rod related and go back to swinging: a pending cast is cancelled, the aim flags are cleared
+     * and the sword comes out.
+     */
+    private fun abortRod() {
+        Adaptive.nextRodSeq()
+        Mouse.setUsingProjectile(false)
+        Mouse.rodAiming = false
+        if (Mouse.rClickDown) Mouse.rClickUp()
+        Inventory.setInvItem("sword")
+        Mouse.startLeftAC()
     }
 
     private fun reelIn(seq: Int) {
@@ -153,6 +181,13 @@ interface Rod {
                 Movement.clearLeftRight()
                 Movement.stopBackward()
             }
+            // they are in sword range: nothing rod related may hold the bot back, swing right now
+            if (distance <= Tactics.SWORD_RANGE) {
+                val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+                if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod()
+                else if (h.contains("sword")) Mouse.startLeftAC()
+                return false
+            }
             // fast rod mode keeps the rod in hand, so go back to the sword once the rod phase is over
             val held = player.heldItem
             if (held != null && held.unlocalizedName.lowercase().contains("rod") && !Mouse.isUsingProjectile() &&
@@ -165,11 +200,11 @@ interface Rod {
 
         Mouse.startTracking()
         Movement.startSprinting()
-        if (distance > 3.4f) Mouse.stopLeftAC()
+        if (distance > Tactics.SWORD_RANGE) Mouse.stopLeftAC()
 
         val range = Adaptive.rodRange()
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
-        val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus()
+        val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
         Movement.stopBackward()
         if (distance > closeIn) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
@@ -191,9 +226,10 @@ interface Rod {
             Movement.stopJumping()
         }
 
-        // only rod from close range, a hit from across the arena doesn't set up anything
+        // rod all the way in: start casting from far away while walking up (hits from afar still push them back
+        // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= closeIn + 0.5f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, FAR_CAST) && distance > Tactics.SWORD_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

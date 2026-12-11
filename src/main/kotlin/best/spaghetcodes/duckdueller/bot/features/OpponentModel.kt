@@ -1,6 +1,9 @@
 package best.spaghetcodes.duckdueller.bot.features
 
+import best.spaghetcodes.duckdueller.bot.player.Movement
+import net.minecraft.client.Minecraft
 import net.minecraft.entity.player.EntityPlayer
+import net.minecraft.entity.projectile.EntityFishHook
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -18,6 +21,21 @@ object OpponentModel {
     private var lastLatSign = 0
     private val flips = ArrayDeque<Long>()
     private var stillTicks = 0
+
+    // ---- getting rodded ----
+    private val rodsTakenAt = ArrayDeque<Long>()
+    private var lastHookNear = 0L
+    private var prevMyHurt = 0
+    private var wasIncoming = false
+    private var lastDodge = 0L
+    // how often each opponent has rodded us this session, so the next fight against them starts prepared
+    private val rodderCount = HashMap<String, Int>()
+    private var currentName = ""
+
+    var rodsTaken = 0
+        private set
+    var incomingHook = false
+        private set
 
     var fleeing = false
         private set
@@ -41,7 +59,58 @@ object OpponentModel {
         strafeRate = 0.0
         rodOut = false
         blocking = false
+        rodsTakenAt.clear()
+        lastHookNear = 0L
+        prevMyHurt = 0
+        wasIncoming = false
+        rodsTaken = 0
+        incomingHook = false
     }
+
+    /** true once this opponent has landed a couple of rod hits on us, in this fight or earlier ones this session */
+    fun isRodder(): Boolean = rodsTaken >= 2 || (rodderCount[currentName] ?: 0) >= 4
+
+    /** the rod we throw back / how much closer to stand to stop them rodding for free */
+    fun closeInDelta(): Float = if (isRodder()) -0.6f else 0f
+
+    private fun trackRods(me: EntityPlayer, opp: EntityPlayer, now: Long) {
+        currentName = opp.name ?: ""
+        var near = false
+        var incoming = false
+        val w = Minecraft.getMinecraft().theWorld
+        if (w != null) {
+            for (e in ArrayList(w.loadedEntityList)) {
+                if (e is EntityFishHook && e.angler === opp) {
+                    val d = e.getDistanceToEntity(me)
+                    if (d < 3.0f) near = true
+                    if (d < 14f && e.caughtEntity == null) {
+                        val dot = e.motionX * (me.posX - e.posX) + e.motionZ * (me.posZ - e.posZ)
+                        if (dot > 0 && sqrt(e.motionX * e.motionX + e.motionZ * e.motionZ) > 0.3) incoming = true
+                    }
+                }
+            }
+        }
+        if (near) lastHookNear = now
+
+        // we just got hurt with their hook next to us: that was a rod hit
+        if (me.hurtTime > prevMyHurt && me.hurtTime >= 8 && now - lastHookNear < 400) {
+            rodsTakenAt.addLast(now)
+            rodderCount[currentName] = (rodderCount[currentName] ?: 0) + 1
+        }
+        prevMyHurt = me.hurtTime
+        while (rodsTakenAt.isNotEmpty() && now - rodsTakenAt.first() > 12000) rodsTakenAt.removeFirst()
+        rodsTaken = rodsTakenAt.size
+
+        // their hook is flying at us: change direction and hop so it doesn't land where we were heading
+        incomingHook = incoming
+        if (incoming && !wasIncoming && now - lastDodge > 700) {
+            lastDodge = now
+            if (Movement.left() || Movement.right()) Movement.swapLeftRight()
+            if (me.onGround) Movement.singleJump(140)
+        }
+        wasIncoming = incoming
+    }
+
 
     fun tick(me: EntityPlayer, opp: EntityPlayer) {
         val now = System.currentTimeMillis()
@@ -73,6 +142,8 @@ object OpponentModel {
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
         blocking = opp.isBlocking
+
+        trackRods(me, opp, now)
     }
 
     /** extra blocks to the distance it casts from: reach them when they are running, or sitting behind a block */
@@ -80,6 +151,7 @@ object OpponentModel {
         var b = 0f
         if (fleeing) b += 1.0f
         if (blocking) b += 0.4f
+        if (isRodder()) b += 0.5f // they rod us, rod them back from just as far
         return b
     }
 
@@ -87,6 +159,7 @@ object OpponentModel {
     fun strafeScale(): Double {
         var s = 1.0
         if (rodOut) s *= 0.7          // they can rod us, keep moving unpredictably
+        if (isRodder()) s *= 0.75     // and they have been landing it
         if (strafeRate >= 3.0) s *= 0.75 // a fast strafer: match the tempo
         if (standing) s *= 1.5        // a sitting target: steady strafes are enough
         return s
@@ -96,6 +169,7 @@ object OpponentModel {
         val tags = ArrayList<String>()
         if (fleeing) tags.add("running")
         if (rodOut) tags.add("rod")
+        if (rodsTaken > 0) tags.add("rodded x$rodsTaken")
         if (blocking) tags.add("blocking")
         if (standing) tags.add("still")
         if (strafeRate >= 3.0) tags.add("strafing")
