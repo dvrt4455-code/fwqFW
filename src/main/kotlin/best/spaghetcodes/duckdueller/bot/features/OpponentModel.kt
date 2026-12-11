@@ -166,6 +166,9 @@ object OpponentModel {
 
     fun lastRodTaken(): Long = rodsTakenAt.lastOrNull() ?: 0L
 
+    /** they swung their sword within the last [ms] milliseconds */
+    fun swungRecently(ms: Long): Boolean = System.currentTimeMillis() - lastSwordSwing < ms
+
     fun hookJustHit(): Boolean = System.currentTimeMillis() - lastHookNear < 450
 
     /** true once this opponent has landed a couple of rod hits on us, in this fight or earlier ones this session */

@@ -145,6 +145,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             // passive: no pressing in without an advantage. contact without one is answered standing still,
             // strafing against their aim and swinging as they step into reach
             if (!Tactics.mayPush(distance, combo) && !Mouse.isUsingProjectile()) {
+                Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
                 Mouse.startTracking()
                 Movement.stopForward()
                 Movement.stopJumping()

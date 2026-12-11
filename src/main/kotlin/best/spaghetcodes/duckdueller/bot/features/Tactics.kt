@@ -415,9 +415,17 @@ object Tactics {
         val now = System.currentTimeMillis()
         val afterOurHit = now - lastSwordHit < 70
         val tanking = beingComboed && me.hurtTime > 0 && distance <= 3.5f
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.5f && (afterOurHit || tanking)
+        // guarding: standing our ground without an advantage while they swing at us from in reach. a sword block
+        // halves melee damage, and since the bot is standing anyway the slow walk while blocking costs little
+        val opp = DuckDueller.bot?.opponent()
+        val theySwing = opp != null && (opp.isSwingInProgress || OpponentModel.swungRecently(200))
+        val guarding = now < passiveContactUntil && distance <= 3.6f && theySwing && opponentAimedAtUs()
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && (afterOurHit || tanking || guarding)
         Mouse.setBlocking(want)
     }
+
+    // set each tick by the bots while they hold their ground without an advantage (passive contact)
+    @Volatile var passiveContactUntil = 0L
 
     // ---------- jump reset ----------
 
