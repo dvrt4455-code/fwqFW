@@ -43,6 +43,10 @@ interface Rod {
         // the hook is always dropped with the hotbar switch trick (switch off the rod for a tick), never reeled in:
         // reeling costs durability, a switch costs nothing
         val fast = true
+        // don't even pick the rod up until a throw would be allowed: since the last cast the sword has to have been in
+        // hand for 150 ms (so the server has dropped that hook). selecting the rod early and then having the throw
+        // refused is what made the hotbar flicker rod / sword / rod
+        if (!readyToPickUpRod()) return
         val seq = Adaptive.nextRodSeq()
         DebugLog.event("useRod #$seq")
         Mouse.stopLeftAC()
@@ -169,6 +173,21 @@ interface Rod {
      * Safe to send a cast: no cast yet this game, or the rod was switched away after the last cast and the other item
      * stayed in hand for 150+ ms (at least two server ticks, so the server saw it and dropped the hook).
      */
+    private fun readyToPickUpRod(): Boolean {
+        if (Adaptive.lastRodCast == 0L) return true
+        val now = System.currentTimeMillis()
+        val left = Inventory.lastLeftRodAt
+        if (left <= Adaptive.lastRodCast) {
+            // the rod was never switched away after the last cast: do that first (no cast now)
+            val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (held.contains("rod")) Inventory.setInvItem("sword")
+            return false
+        }
+        val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+        // already holding a freshly selected rod (after enough time on the sword): fine. otherwise wait on the sword
+        return if (held.contains("rod")) Inventory.lastSelectedRodAt - left >= 150 else now - left >= 140
+    }
+
     private fun castIsSafe(): Boolean {
         val now = System.currentTimeMillis()
         if (Adaptive.lastRodCast == 0L) return true

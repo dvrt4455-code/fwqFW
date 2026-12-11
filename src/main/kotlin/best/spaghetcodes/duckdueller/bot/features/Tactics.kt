@@ -35,7 +35,7 @@ object Tactics {
     // stuns them for about 10 ticks; sprinting we close about 0.3 blocks a tick, so from much past 4.8 they have
     // recovered before we are in reach
     private const val CLOSE_HIT_DISTANCE = 4.8f
-    private const val ROD_EDGE_MS = 900L
+    private const val ROD_EDGE_MS = 1200L
 
     /**
      * Is the last close rod hit still an advantage? Only while we can still get into sword reach before it runs out:
@@ -821,7 +821,19 @@ object Tactics {
         missStreak = 0
         fightUntil = 0L
         lastRodHit = now
-        if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
+        if (distance <= CLOSE_HIT_DISTANCE) {
+            lastCloseRodHit = now
+            // the advantage is now: sword out right away (it drops the hook too) so the charge starts this tick
+            DuckDueller.mc.addScheduledTask {
+                val me = DuckDueller.mc.thePlayer
+                if (me != null && me.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true) {
+                    Mouse.rodAiming = false
+                    Mouse.setUsingProjectile(false)
+                    if (Mouse.rClickDown) Mouse.rClickUp()
+                    Inventory.setInvItem("sword")
+                }
+            }
+        }
         LossReview.rodHit()
         DebugLog.event("ROD HIT at ${"%.2f".format(distance)}")
     }
@@ -832,7 +844,8 @@ object Tactics {
         hitsInRow++
         // hit and back: after the hit (two in a row with a big health lead), step back out of reach while they are
         // still in our knockback, before they can trade, and get the rod going again
-        val needed = if (bigHpLead()) 2 else 1
+        // off a rod hit: a proper combo (3 hits) before stepping back; big health lead 2; anything else 1
+        val needed = if (now - lastCloseRodHit < 2500) 3 else if (bigHpLead()) 2 else 1
         if (hitsInRow >= needed) {
             hitAndBackUntil = now + 450 + (Math.random() * 250).toLong()
             hitsInRow = 0

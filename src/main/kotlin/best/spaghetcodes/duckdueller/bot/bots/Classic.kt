@@ -165,7 +165,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Combat.startRandomStrafe(150, 350)
                 val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
-                if (distance <= Tactics.SWING_RANGE && held.contains("sword")) Mouse.startLeftAC() else if (distance > Tactics.SWING_RANGE) Mouse.stopLeftAC()
+                // no rod advantage: only swing back when they are really in our reach, never start swinging early
+                if (distance <= 3.5f && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
                 return
             }
 
