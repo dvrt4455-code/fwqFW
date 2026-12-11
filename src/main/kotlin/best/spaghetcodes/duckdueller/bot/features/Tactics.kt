@@ -495,6 +495,19 @@ object Tactics {
         return true
     }
 
+    /**
+     * Right after a rod hit (or any clear advantage) the opponent is off balance and being knocked back: sprint in,
+     * hop to keep the speed, and swing as soon as they are in reach. Waiting around here gives the advantage back.
+     */
+    fun chargeNow(distance: Float): Boolean =
+        advantageScore >= 2 && distance > MELEE_ENTER && distance < 10f && !underAttack(distance)
+
+    /**
+     * Eat the golden apple when it is safe: low health, they are far away and not on top of us, not mid-fight
+     */
+    fun gapNow(hp: Float, distance: Float, opponentCombo: Int, combo: Int, sinceLastGap: Long): Boolean =
+        hp <= 11f && distance >= 8f && opponentCombo < 1 && combo < 1 && sinceLastGap > 6000L && !OpponentModel.rodOut
+
     // ---------- movement awareness ----------
 
     /**

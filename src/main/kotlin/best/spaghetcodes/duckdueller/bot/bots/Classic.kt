@@ -68,6 +68,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             return
         }
         Tactics.swordHit()
+        // sprint reset on the hit: a short W-tap makes the next hit knock them back further and keeps the combo going
+        if (distance >= 2.0f && distance < 3.0f && !tapping) {
+            Combat.wTap(70)
+            tapping = true
+            TimeUtils.setTimeout(fun () { tapping = false }, 70)
+        }
         if (distance < 3) {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
@@ -114,6 +120,18 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 return
             }
 
+            // eating: don't switch away to the rod or sword in the middle of it, keep moving instead
+            if (System.currentTimeMillis() - lastGap < 2300) {
+                Mouse.startTracking()
+                Combat.startRandomStrafe(250, 600)
+                return
+            }
+            if (Tactics.gapNow(mc.thePlayer.health, distance, opponentCombo, combo, System.currentTimeMillis() - lastGap) &&
+                Inventory.countHotbar("gold") > 0 && !Mouse.isUsingProjectile()) {
+                useGap(distance, false, true)
+                return
+            }
+
             // very low health compared to the opponent: back away, spam the rod, heal
             if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
                 return
@@ -121,6 +139,19 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
 
             // don't walk into melee without a rod hit first: hold rod range, strafe and rod until one lands
             if (rodGateTick(mc.thePlayer, distance, combo, opponentCombo)) {
+                return
+            }
+
+            // they are off balance after a rod hit: charge in, hop for speed, swing as soon as they are in reach
+            if (Tactics.chargeNow(distance) && !Mouse.isUsingProjectile() &&
+                mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+                Mouse.startTracking()
+                Combat.stopRandomStrafe()
+                Movement.startSprinting()
+                Movement.stopBackward()
+                if (!tapping) Movement.startForward()
+                if (mc.thePlayer.onGround && distance > 4.3f) Movement.singleJump(RandomUtils.randomIntInRange(90, 130))
+                if (distance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
                 return
             }
 
@@ -174,7 +205,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Movement.singleJump(RandomUtils.randomIntInRange(100, 150))
             }
 
-            if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+            if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) ||
+                (distance in 16.0..28.0 && shotsFired < maxArrows && !Tactics.underAttack(distance))) {
                 if (distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows) {
                     clear = true
                     useBow(distance, fun () {
