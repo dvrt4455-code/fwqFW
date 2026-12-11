@@ -297,6 +297,7 @@ object Tactics {
     fun noteHitTaken() {
         val now = System.currentTimeMillis()
         lastHitTaken = now
+        hitsInRow = 0
         hitTimes.addLast(now)
         while (hitTimes.isNotEmpty() && now - hitTimes.first() > 2500L) hitTimes.removeFirst()
     }
@@ -729,6 +730,8 @@ object Tactics {
         engageCastUntil = 0L
         lastEngageAt = 0L
         counterChargeUntil = 0L
+        hitAndBackUntil = 0L
+        hitsInRow = 0
         disadvantageUntil = 0L
         disadvantageWhy = ""
         engageSeq = -1
@@ -806,7 +809,45 @@ object Tactics {
     }
 
     fun swordHit() {
-        lastSwordHit = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastSwordHit = now
+        hitsInRow++
+        // hit and back: after the hit (two in a row with a big health lead), step back out of reach while they are
+        // still in our knockback, before they can trade, and get the rod going again
+        val needed = if (bigHpLead()) 2 else 1
+        if (hitsInRow >= needed) {
+            hitAndBackUntil = now + 450 + (Math.random() * 250).toLong()
+            hitsInRow = 0
+        }
+    }
+
+    // ---------- hit and back ----------
+
+    @Volatile var hitAndBackUntil = 0L
+    @Volatile private var hitsInRow = 0
+
+    /**
+     * Stepping back right after our hit. This is the one moment S works: they are being knocked away from us and
+     * can't swing for a moment, so walking backwards opens real space. It stops as soon as they are out of reach
+     * (~5 blocks), if they are already chasing us again faster than we can back up, or if they hit us (then the
+     * counter takes over).
+     */
+    private var wasHitAndBack = false
+    fun consumeHitAndBackEnded(): Boolean {
+        val active = System.currentTimeMillis() < hitAndBackUntil
+        val ended = wasHitAndBack && !active
+        wasHitAndBack = active
+        return ended
+    }
+
+    fun hitAndBackActive(distance: Float): Boolean {
+        val now = System.currentTimeMillis()
+        if (now >= hitAndBackUntil) return false
+        if (distance >= 5.2f || OpponentModel.outpacesBackpedal() || lastHitTaken > lastSwordHit) {
+            hitAndBackUntil = 0L
+            return false
+        }
+        return true
     }
 
     fun recentlyRodHit(): Boolean = System.currentTimeMillis() - lastRodHit < 600
@@ -996,6 +1037,7 @@ object Tactics {
 
     fun mayPush(distance: Float, combo: Int): Boolean {
         val now = System.currentTimeMillis()
+        if (hitAndBackActive(distance)) return false
         if (distance > 6f) return true
         if (rodAdvantageLive(distance)) return true
         if (bigHpLead() && !underAttack(distance)) return true

@@ -227,6 +227,20 @@ interface Rod {
         if (Tactics.underAttack(distance) && rawDistance < 3.6f) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
+        // hit and back: we just landed our hit, step back out of their reach while they are knocked away, sword still
+        // out (if they come straight back in reach it swings), then the rod takes over again from range
+        if (Tactics.hitAndBackActive(rawDistance)) {
+            Mouse.rodPreAim = false
+            Mouse.startTracking()
+            Movement.stopForward()
+            Movement.startBackward()
+            Movement.stopJumping()
+            Combat.startRandomStrafe(150, 350)
+            if (rawDistance <= Tactics.SWING_RANGE) Mouse.startLeftAC() else Mouse.stopLeftAC()
+            return true
+        }
+        if (Tactics.consumeHitAndBackEnded()) Movement.stopBackward()
+
         // the first decision every tick: they are about to be in reach and no hook lands first -> sword out right now,
         // whatever the rod was doing. the gate then sees the melee lock and hands over to the sword fight
         if (Tactics.swordNeededNow(player, rawDistance)) {
