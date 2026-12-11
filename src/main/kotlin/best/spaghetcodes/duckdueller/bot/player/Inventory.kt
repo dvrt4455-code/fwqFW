@@ -13,6 +13,9 @@ object Inventory {
             for (i in 0..8) {
                 val stack = DuckDueller.mc.thePlayer.inventory.getStackInSlot(i)
                 if (stack != null && stack.unlocalizedName.lowercase().contains(_item)) {
+                    if (DuckDueller.mc.thePlayer.inventory.currentItem != i) {
+                        best.spaghetcodes.duckdueller.bot.HumanCheck.switched(i, stack.unlocalizedName.removePrefix("item."))
+                    }
                     DuckDueller.mc.thePlayer.inventory.currentItem = i
                     return true
                 }

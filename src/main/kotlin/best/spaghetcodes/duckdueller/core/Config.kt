@@ -58,6 +58,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     var randomOpeningPath = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Debug Log",
+        description = "Record every match to config/duckdueller-debug (rod / bow timings and anything that may look bot-like).",
+        category = "General",
+    )
+    var debugLog = true
+
+    @Property(
     type = PropertyType.SWITCH,
     name = "Disable Chat Messages",
     description = "When this is enabled, the bot will not send any chat messages.",

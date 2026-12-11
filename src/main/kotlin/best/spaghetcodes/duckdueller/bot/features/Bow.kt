@@ -1,5 +1,6 @@
 package best.spaghetcodes.duckdueller.bot.features
 
+import best.spaghetcodes.duckdueller.bot.HumanCheck
 import best.spaghetcodes.duckdueller.bot.StateManager
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
@@ -11,8 +12,10 @@ interface Bow {
     fun useBow(distance: Float, cb: () -> Unit) {
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
+        HumanCheck.bowStart()
         TimeUtils.setTimeout(fun () {
             Inventory.setInvItem("bow")
+            HumanCheck.bowSwitched()
             TimeUtils.setTimeout(fun () {
                 val r = when (distance) {
                     in 0f..7f -> RandomUtils.randomIntInRange(700, 900)
@@ -20,9 +23,12 @@ interface Bow {
                     else -> RandomUtils.randomIntInRange(1300, 1500)
                 }
                 Mouse.rClick(r)
+                HumanCheck.bowDraw(r)
+                TimeUtils.setTimeout(fun () { HumanCheck.bowRelease(Mouse.aimError) }, r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
                     Inventory.setInvItem("sword")
+                    HumanCheck.bowBack()
                     TimeUtils.setTimeout(fun () {
                         if (StateManager.state == StateManager.States.PLAYING) {
                             Mouse.startLeftAC()
