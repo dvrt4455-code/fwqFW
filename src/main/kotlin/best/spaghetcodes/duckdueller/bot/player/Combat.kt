@@ -165,7 +165,8 @@ object Combat {
             if (now >= holdUntil || strafeDir == 0 || !(Movement.left() || Movement.right())) {
                 val next = if (strafeDir != 0) -strafeDir else if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1
                 press(next)
-                holdUntil = now + RandomUtils.randomIntInRange(220, 420)
+                // a rod in their hand: change direction quicker, a rod aimer leads where we are going
+                holdUntil = now + if (OpponentModel.rodOut) RandomUtils.randomIntInRange(160, 320) else RandomUtils.randomIntInRange(220, 420)
             }
             return
         }

@@ -328,7 +328,7 @@ interface Rod {
                 Mouse.stopLeftAC()
                 Mouse.rodPreAim = true
                 // start the throw once; while it is being set up, let it finish (calling again would restart it)
-                if (!Mouse.rodAiming && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+                if (!Mouse.rodAiming && !Mouse.isUsingProjectile() && !Mouse.rClickDown && Mouse.aimError() < 25f) {
                     if (plan == Brain.Plan.COMBO_BREAK) DebugLog.event("COMBO BREAKER rod at ${"%.2f".format(rawDistance)}")
                     else DebugLog.event("ROD FIRST at ${"%.2f".format(rawDistance)}")
                     Tactics.markDeliberateCast()
@@ -406,8 +406,10 @@ interface Rod {
         }
 
         // rod every time it's ready, anywhere a hook reaches
+        // (the aim has to be roughly there already: a throw started 20-80 degrees off was skipped half a second later,
+        // a wasted rod cycle. the pre-aim brings it round within a tick or two)
         if (rawDistance <= 15f && rawDistance >= 1.3f && Tactics.safeToCast(player, rawDistance) &&
-            !Mouse.isUsingProjectile() && !Mouse.rClickDown && now - Adaptive.lastRodCast > 100) {
+            !Mouse.isUsingProjectile() && !Mouse.rClickDown && now - Adaptive.lastRodCast > 100 && Mouse.aimError() < 15f) {
             useRod()
         }
     }
