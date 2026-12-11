@@ -1591,7 +1591,9 @@ object Tactics {
     fun behindOnHp(): Boolean {
         val me = DuckDueller.mc.thePlayer ?: return false
         val opp = DuckDueller.bot?.opponent() ?: return false
-        return me.health + me.absorptionAmount < opp.health + opp.absorptionAmount - 2f
+        // 2 hearts or more: one hit's difference is normal mid-match, and holding back for it made the bot sit back
+        // for half of every game
+        return me.health + me.absorptionAmount <= opp.health + opp.absorptionAmount - 4f
     }
 
     fun mayPush(distance: Float, combo: Int): Boolean {
