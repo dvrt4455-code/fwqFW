@@ -50,13 +50,15 @@ object LossReview {
         return if (t != null && t.reviews > 0) t else tune("all")
     }
 
-    val castRangeAdd: Double get() = current().castRange
-    val meleeEnterAdd: Double get() = current().meleeEnter
-    val swordPhaseMs: Double get() = current().swordPhase
-    val strafeTempoMul: Double get() = current().strafeTempo
-    val backupBiasAdd: Double get() = current().backupBias
-    val engageAdd: Double get() = current().engageAdd
-    val meetBias: Double get() = current().meetBias
+    // with learning switched off, none of the saved tweaks apply: the plain numbers
+    private fun on(): Boolean = Adaptive.enabled()
+    val castRangeAdd: Double get() = if (on()) current().castRange else 0.0
+    val meleeEnterAdd: Double get() = if (on()) current().meleeEnter else 0.0
+    val swordPhaseMs: Double get() = if (on()) current().swordPhase else 1600.0
+    val strafeTempoMul: Double get() = if (on()) current().strafeTempo else 1.0
+    val backupBiasAdd: Double get() = if (on()) current().backupBias else 0.0
+    val engageAdd: Double get() = if (on()) current().engageAdd else 0.0
+    val meetBias: Double get() = if (on()) current().meetBias else 0.0
 
     private const val RANGE_MIN = -3.0
     private const val RANGE_MAX = 3.0

@@ -220,10 +220,10 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     @Property(
         type = PropertyType.SWITCH,
         name = "Adaptive Learning",
-        description = "The bot learns from each fight (strafe timing, rod lead) and remembers opponents between games.",
+        description = "Experimental: the bot tunes itself from fights and losses. Off = fixed, predictable settings (recommended).",
         category = "Combat",
     )
-    var adaptiveLearning = true
+    var adaptiveLearning = false
 
     @Property(
         type = PropertyType.SWITCH,

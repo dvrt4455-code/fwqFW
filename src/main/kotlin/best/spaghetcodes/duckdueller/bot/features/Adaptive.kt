@@ -203,7 +203,7 @@ object Adaptive {
      * How far to lead a moving target with the rod, as a fraction of the hook's flight time
      */
     fun rodLeadScale(): Double {
-        if (!enabled() || !inFight) return 0.7
+        if (!enabled() || !inFight) return 1.0 // learning off: lead by the full flight time, the physics is right
         // opponents that change direction a lot are hard to lead, so trust the lead less
         val erratic = (1.4 - flipRate() * 0.5).coerceIn(0.4, 1.0)
         return leadScales[leadArm] * erratic

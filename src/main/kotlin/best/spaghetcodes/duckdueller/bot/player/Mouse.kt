@@ -468,7 +468,12 @@ object Mouse {
                         rodSmPitch = player.rotationPitch
                         rodSmValid = true
                     }
-                    rodSmYaw += MathHelper.wrapAngleTo180_float(rodRotations[0] - rodSmYaw) * 0.45f
+                    // the faster we move sideways, the faster the solution itself moves: smooth it less, or the aim
+                    // trails our own strafe by a tick or so (2-3 degrees at rod range, enough to miss)
+                    val ourSide = kotlin.math.abs(selfVelX * kotlin.math.cos(Math.toRadians(player.rotationYaw.toDouble())) +
+                            selfVelZ * kotlin.math.sin(Math.toRadians(player.rotationYaw.toDouble())))
+                    val follow = (0.45 + (ourSide / 0.22).coerceIn(0.0, 1.0) * 0.45).toFloat()
+                    rodSmYaw += MathHelper.wrapAngleTo180_float(rodRotations[0] - rodSmYaw) * follow
                     rodSmPitch += (rodRotations[1] - rodSmPitch) * 0.4f
                     rotations = floatArrayOf(player.rotationYaw + MathHelper.wrapAngleTo180_float(rodSmYaw - player.rotationYaw), rodSmPitch)
                 } else {
