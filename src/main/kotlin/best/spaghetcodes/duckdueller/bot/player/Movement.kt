@@ -16,6 +16,7 @@ object Movement {
     private var sneaking = false
 
     fun startForward() {
+        if (Tactics.tapping()) return // a W / S tap is on: W stays up for those few ticks
         if (DuckDueller.bot?.toggled() == true) { // need to do this because the type is Boolean? so it could be null
             forward = true
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, true)
@@ -33,7 +34,7 @@ object Movement {
     fun startBackward() {
         // never walk backwards in a sword fight: S can't sprint, so we hit without sprint knockback, take theirs in
         // full, and they out-reach us as we drift back. in an exchange the answer is W, sprint and hit
-        if (Tactics.inSwordExchange()) {
+        if (Tactics.inSwordExchange() && !Tactics.sTapping()) {
             if (backward) stopBackward()
             return
         }

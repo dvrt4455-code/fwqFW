@@ -7,6 +7,7 @@ import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.EntityUtils
+import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import best.spaghetcodes.duckdueller.utils.WorldUtils
 import net.minecraft.util.MathHelper
@@ -163,6 +164,49 @@ object Tactics {
      * We have the sword out and they are within their reach of us (a little over): a sword exchange is on. Backing up
      * here only loses it; the bot stays forward and sprinting instead.
      */
+    // ---------- taps in a sword exchange ----------
+    // right after our hit lands, one short tap: usually a W tap (let go of W for a moment so the next hit is a fresh
+    // sprint hit with full knockback), and now and then an S tap when they are coming straight back in (a small
+    // step back so they walk into our reach a moment before we are in theirs: our hit first, theirs whiffs)
+    @Volatile var tapUntil = 0L
+    @Volatile var tapKind = 0 // 0 none, 1 W tap, 2 S tap
+    private var tappedFor = 0L
+    private var lastTapAt = 0L
+
+    fun tapping(): Boolean = tapKind != 0 && System.currentTimeMillis() < tapUntil
+    fun sTapping(): Boolean = tapKind == 2 && System.currentTimeMillis() < tapUntil
+
+    fun exchangeTapTick(me: EntityPlayer, distance: Float) {
+        val now = System.currentTimeMillis()
+        if (tapKind != 0) {
+            if (now < tapUntil) return
+            val kind = tapKind
+            tapKind = 0
+            if (kind == 2) Movement.stopBackward()
+            if (inSwordExchange()) Movement.startForward()
+            return
+        }
+        if (!inSwordExchange() || lastSwordHit == tappedFor || now - lastSwordHit > 120) return
+        // being hit: W stays down (the jump reset needs it), no taps
+        if (beingComboed || me.hurtTime > 0 || now < forceForwardUntil || now - lastTapAt < 450) return
+        tappedFor = lastSwordHit
+        val comingBack = OpponentModel.approachSpeed() > 0.15 && distance < ourReach() + 0.3f
+        if (comingBack && Math.random() < 0.6) {
+            lastTapAt = now
+            tapKind = 2
+            tapUntil = now + RandomUtils.randomIntInRange(60, 100)
+            Movement.stopForward()
+            Movement.startBackward()
+            DebugLog.event("S tap at ${"%.2f".format(distance)}")
+        } else if (Math.random() < 0.6) {
+            // not every hit: a W tap on every single one is the constant sprint resetting that looked wrong
+            lastTapAt = now
+            tapKind = 1
+            tapUntil = now + RandomUtils.randomIntInRange(50, 90)
+            Movement.stopForward()
+        }
+    }
+
     fun inSwordExchange(): Boolean {
         val me = DuckDueller.mc.thePlayer ?: return false
         val opp = DuckDueller.bot?.opponent() ?: return false
