@@ -88,7 +88,8 @@ object OpponentModel {
      */
     fun effectiveDistance(distance: Float): Float {
         if (distRate >= 0.0 || samples < 4) return distance
-        return (distance + distRate * 5.0).toFloat().coerceAtLeast(0f).coerceAtMost(distance)
+        val ticks = if (distRate < -0.3) 8.0 else 5.0 // a jump sprint closes in fast, look further ahead
+        return (distance + distRate * ticks).toFloat().coerceAtLeast(0f).coerceAtMost(distance)
     }
 
     /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */

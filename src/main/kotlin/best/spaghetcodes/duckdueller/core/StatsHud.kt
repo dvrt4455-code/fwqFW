@@ -23,6 +23,7 @@ object StatsHud {
         var y = 4f
         val lines = ArrayList(Session.hudLines())
         Adaptive.hudLine()?.let { lines.add(it) }
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.bot?.opponent() != null) lines.add(best.spaghetcodes.duckdueller.bot.player.Mouse.swingDebug())
         for (line in lines) {
             mc.fontRendererObj.drawStringWithShadow(line, 4f, y, 0xFFFFFF)
             y += 10f

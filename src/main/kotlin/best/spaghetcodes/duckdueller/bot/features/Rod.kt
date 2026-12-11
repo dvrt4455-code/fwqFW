@@ -13,8 +13,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.entity.player.EntityPlayer
 import kotlin.math.atan
 
-// start rodding from this far away
-private const val FAR_CAST = 14.0f
 
 interface Rod {
 
@@ -78,6 +76,12 @@ interface Rod {
 
                         // wait for the hook to connect or miss, then pull back
                         switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE)) {
+                            // a miss with them close: don't stand there, back off and rod again from further out
+                            if (!Adaptive.hookConnected) {
+                                val o = DuckDueller.bot?.opponent()
+                                val me = mc_.thePlayer
+                                if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
+                            }
                             if (fast) {
                                 // flick away and back: the hook dies when the held item changes, so the next cast
                                 // can go out right away. whoever is in charge switches back to the sword when the
@@ -258,7 +262,7 @@ interface Rod {
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= maxOf(closeIn + 0.5f, FAR_CAST) && distance > Tactics.SWORD_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && distance > Tactics.SWORD_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

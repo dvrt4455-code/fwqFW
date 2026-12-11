@@ -14,6 +14,7 @@ import net.minecraft.util.MathHelper
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 import net.minecraftforge.fml.common.gameevent.TickEvent
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -68,10 +69,14 @@ object Mouse {
     private var noisePitch = 0f
     private var lastFrameNs = 0L
 
-    private val stiffness = 24.0f // how hard the aim pulls toward the target (per second)
-    private val accelTime = 30.0f // max acceleration as a multiple of max speed (per second)
-    private val speedBoost = 3.0f // multiplier on the configured look speeds
-    private val rodSpeedBoost = 5.0f // rod aiming has to be quick
+    private var smYaw = 0f
+    private var smPitch = 0f
+    private var smValid = false
+
+    private val stiffness = 14.0f // how hard the aim pulls toward the target (per second)
+    private val accelTime = 12.0f // max acceleration as a multiple of max speed (per second)
+    private val speedBoost = 2.4f // multiplier on the configured look speeds
+    private val rodSpeedBoost = 4.0f // rod aiming has to be quick
 
     // how fast the aim target itself is moving (degrees per second), used to lead it between game ticks
     private var targetYawRate = 0f
@@ -110,6 +115,28 @@ object Mouse {
             if (opp == null || EntityUtils.getDistanceNoY(player, opp) > Tactics.SWING_RANGE) return true
         }
         return false
+    }
+
+    /**
+     * One line for the screen about why the bot is or isn't swinging right now, so a "not swinging" report can say
+     * exactly what was blocking it.
+     */
+    fun swingDebug(): String {
+        val p = DuckDueller.mc.thePlayer ?: return ""
+        val held = (p.heldItem?.unlocalizedName ?: "nothing").removePrefix("item.")
+        val opp = DuckDueller.bot?.opponent()
+        val d = if (opp != null) EntityUtils.getDistanceNoY(p, opp) else 0f
+        val n = held.lowercase()
+        val why = when {
+            rodAiming -> "rod aiming"
+            _usingProjectile -> "projectile flag"
+            _usingPotion -> "potion flag"
+            n.contains("rod") || n.contains("bow") || n.contains("pearl") || n.contains("potion") || n.contains("apple") -> "holding $held"
+            (Adaptive.isRetreating() || Tactics.gateSince != 0L) && d > Tactics.SWING_RANGE -> "out of reach (gate)"
+            !leftAC -> "auto clicker off"
+            else -> "swinging"
+        }
+        return "swing: $why | held=$held | dist=${"%.1f".format(d)}"
     }
 
     fun leftClick() {
@@ -292,8 +319,8 @@ object Mouse {
                 // instead of locking on perfectly. kept tiny while aiming a projectile.
                 val driftScale = if (rodAiming || _usingProjectile) 0.3f else 1.0f
                 val t = System.currentTimeMillis() / 1000.0
-                val driftYaw = (sin(t * 1.7 + aimPhase) * 0.5).toFloat() * driftScale
-                val driftPitch = (cos(t * 1.3 + aimPhase) * 0.3).toFloat() * driftScale
+                val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8 + sin(t * 3.1 + aimPhase * 2) * 0.25).toFloat() * driftScale
+                val driftPitch = (cos(t * 1.3 + aimPhase) * 0.45).toFloat() * driftScale
 
                 val newYaw = rotations[0] + noiseYaw + driftYaw
                 val newPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
@@ -355,14 +382,31 @@ object Mouse {
         if (player == null || DuckDueller.bot?.toggled() != true || !tracking || !hasTarget) {
             yawVel = 0f
             pitchVel = 0f
+            smValid = false
             return
         }
         if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
 
         // the target was last updated up to a tick ago, move it forward by how far it has probably travelled since
         val sinceTick = ((now - lastTargetNs) / 1_000_000_000.0f).coerceIn(0f, 0.08f)
-        val errYaw = MathHelper.wrapAngleTo180_float(targetYaw + targetYawRate * sinceTick - player.rotationYaw)
-        val errPitch = targetPitch + targetPitchRate * sinceTick - player.rotationPitch
+        val goalYaw = targetYaw + targetYawRate * sinceTick
+        val goalPitch = targetPitch + targetPitchRate * sinceTick
+
+        // the aim point itself is eased toward the goal every frame, so a sudden change in where the target is
+        // (a new rod solution, a direction change) becomes a smooth glide instead of a snap
+        if (!smValid) {
+            smYaw = player.rotationYaw
+            smPitch = player.rotationPitch
+            smValid = true
+        }
+        val tau = if (rodAiming) 0.022f else 0.05f
+        val a = 1f - exp(-dt / tau)
+        smYaw += MathHelper.wrapAngleTo180_float(goalYaw - smYaw) * a
+        smPitch += (goalPitch - smPitch) * a
+        smYaw = player.rotationYaw + MathHelper.wrapAngleTo180_float(smYaw - player.rotationYaw)
+
+        val errYaw = MathHelper.wrapAngleTo180_float(smYaw - player.rotationYaw)
+        val errPitch = smPitch - player.rotationPitch
 
         val wantYawVel = (errYaw * stiffness + targetYawRate).coerceIn(-maxSpeedH, maxSpeedH)
         val wantPitchVel = (errPitch * stiffness + targetPitchRate).coerceIn(-maxSpeedV, maxSpeedV)

@@ -68,7 +68,7 @@ object Tactics {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
             } else if (distance <= SWORD_RANGE && now - lastBackup > 1500) {
                 // decide once per entry into melee, most of the time it backs up, sometimes it just trades
-                if (Math.random() < 1.0) { // always: get a rod advantage before any sword fight
+                if (Math.random() < Adaptive.backupChance()) {
                     lastBackup = now
                     backupUntil = now + 450 + (Math.random() * 350).toLong()
                     on = true
@@ -82,6 +82,14 @@ object Tactics {
         if (wasBackingUp && !on) backupEnded = true
         wasBackingUp = on
         return on
+    }
+
+    /** a rod just missed with them close: step back and try again from further out */
+    fun requestBackup(ms: Long) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackup < 600) return
+        lastBackup = now
+        backupUntil = now + ms
     }
 
     fun consumeBackupEnded(): Boolean {

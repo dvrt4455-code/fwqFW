@@ -31,6 +31,10 @@ object Adaptive {
     private val rodRanges = doubleArrayOf(3.5, 4.0, 4.5) // distance the bot tries to hold while rodding
     private val styleWindows = longArrayOf(900L, 1500L, 3000L) // how long it fights with the sword after a rod hit
     private val styleNames = arrayOf("rod-heavy", "balanced", "sword-heavy")
+    // whole-fight playbooks, scored by who won: how often it backs up for a rod advantage, and how far out it rods
+    private val playNames = arrayOf("rod-first", "mixed", "pressure")
+    private val playBackup = doubleArrayOf(1.0, 0.7, 0.35)
+    private val playFar = floatArrayOf(14f, 11f, 8f)
     private const val PRESSURE_ARMS = 2 // 0 = hang back and strafe, 1 = keep pressing W until in range
     private const val PRIOR_WEIGHT = 3.0
     private const val SEGMENT_TICKS = 100
@@ -66,6 +70,7 @@ object Adaptive {
     private var rangeArm = 1
     private var pressureArm = 1
     private var styleArm = 1
+    private var playArm = 0
     private var fightCasts = 0
     private var fightHits = 0
 
@@ -87,6 +92,10 @@ object Adaptive {
     /**
      * How long the bot sticks to the sword after a close rod hit before it rods again (learned per opponent)
      */
+    fun backupChance(): Double = if (enabled() && inFight) playBackup[playArm] else 1.0
+
+    fun farCast(): Float = if (enabled() && inFight) playFar[playArm] else 14f
+
     fun gateReleaseMs(): Long {
         return if (enabled() && inFight) styleWindows[styleArm] else 1500L
     }
@@ -100,7 +109,7 @@ object Adaptive {
         val casts = p["gN"]!!.sum()
         val hits = p["gS"]!!.sum()
         val rate = if (casts > 0) (hits * 100 / casts).toInt() else 0
-        return "${EnumChatFormatting.AQUA}Learning: $currentName - rod $rate% (${casts.toInt()} casts), ${styleNames[styleArm]}, range ${rodRanges[rangeArm]}${" | " + Tactics.jumpResetLine()}${OpponentModel.label().let { if (it.isEmpty()) "" else " | opp: $it" }}"
+        return "${EnumChatFormatting.AQUA}Learning: $currentName - rod $rate% (${casts.toInt()} casts), ${playNames[playArm]}/${styleNames[styleArm]}, range ${rodRanges[rangeArm]}${" | " + Tactics.jumpResetLine()}${OpponentModel.label().let { if (it.isEmpty()) "" else " | opp: $it" }}"
     }
 
     /**
@@ -298,7 +307,8 @@ object Adaptive {
         leadArm = pick("lN", "lH", leadScales.size, 0.5)
         rangeArm = pick("gN", "gS", rodRanges.size, 0.5)
         pressureArm = pick("pN", "pS", PRESSURE_ARMS, 0.5)
-        ChatUtils.info("Adaptive vs $currentName: ${styleNames[styleArm]}, strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"} (exploring ${(epsilon() * 100).toInt()}% of the time)")
+        playArm = pick("bN", "bS", playNames.size, 0.0)
+        ChatUtils.info("Adaptive vs $currentName: playbook ${playNames[playArm]}, ${styleNames[styleArm]}, strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"} (exploring ${(epsilon() * 100).toInt()}% of the time)")
     }
 
     private fun endFight() {
@@ -307,6 +317,11 @@ object Adaptive {
             record("yN", "yS", styleArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
             fightDealt += segDealt
             fightTaken += segTaken
+        }
+        // score the whole fight: who won, and by how much
+        if (fightTicks >= 60) {
+            val margin = ((fightDealt - fightTaken) / 10.0).coerceIn(-1.0, 1.0)
+            record("bN", "bS", playArm, (if (lastMyHp > lastOppHp) 1.0 else -1.0) + margin)
         }
         inFight = false
         castTicks = -1
@@ -329,7 +344,9 @@ object Adaptive {
                 "pN" to DoubleArray(PRESSURE_ARMS),
                 "pS" to DoubleArray(PRESSURE_ARMS),
                 "yN" to DoubleArray(styleWindows.size),
-                "yS" to DoubleArray(styleWindows.size)
+                "yS" to DoubleArray(styleWindows.size),
+                "bN" to DoubleArray(playNames.size),
+                "bS" to DoubleArray(playNames.size)
             )
         }
     }
@@ -384,7 +401,8 @@ object Adaptive {
                 v["lN"]?.size == leadScales.size && v["lH"]?.size == leadScales.size &&
                 v["gN"]?.size == rodRanges.size && v["gS"]?.size == rodRanges.size &&
                 v["pN"]?.size == PRESSURE_ARMS && v["pS"]?.size == PRESSURE_ARMS &&
-                v["yN"]?.size == styleWindows.size && v["yS"]?.size == styleWindows.size
+                v["yN"]?.size == styleWindows.size && v["yS"]?.size == styleWindows.size &&
+                v["bN"]?.size == playNames.size && v["bS"]?.size == playNames.size
     }
 
     /**
@@ -398,6 +416,8 @@ object Adaptive {
         if (v["pS"] == null) v["pS"] = DoubleArray(PRESSURE_ARMS)
         if (v["yN"] == null) v["yN"] = DoubleArray(styleWindows.size)
         if (v["yS"] == null) v["yS"] = DoubleArray(styleWindows.size)
+        if (v["bN"] == null) v["bN"] = DoubleArray(playNames.size)
+        if (v["bS"] == null) v["bS"] = DoubleArray(playNames.size)
     }
 
     private fun loadIfNeeded() {
