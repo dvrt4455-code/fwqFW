@@ -213,6 +213,17 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
                                     ChatUtils.info(Session.getSession())
 
+                                    // the title is as good as the chat summary for knowing the match is over, and the
+                                    // chat message is sometimes missed: don't stay "in a match" because of that
+                                    if (StateManager.state == StateManager.States.PLAYING) {
+                                        StateManager.state = StateManager.States.GAME
+                                        StateManager.gameFull = false
+                                    }
+                                    if (!calledGameEnd) {
+                                        calledGameEnd = true
+                                        gameEnd()
+                                    }
+
                                     if (!iWon) {
                                         TimeUtils.setTimeout(this::joinGame, RandomUtils.randomIntInRange(1000, 2000))
                                     }

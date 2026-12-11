@@ -23,7 +23,10 @@ object StatsHud {
         var y = 4f
         val lines = ArrayList(Session.hudLines())
         Adaptive.hudLine()?.let { lines.add(it) }
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.bot?.opponent() != null) lines.add(best.spaghetcodes.duckdueller.bot.player.Mouse.swingDebug())
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.bot?.opponent() != null) {
+            lines.add(best.spaghetcodes.duckdueller.bot.player.Mouse.swingDebug())
+            lines.add("rod gate: ${best.spaghetcodes.duckdueller.bot.features.Tactics.gateWhy}")
+        }
         for (line in lines) {
             mc.fontRendererObj.drawStringWithShadow(line, 4f, y, 0xFFFFFF)
             y += 10f

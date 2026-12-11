@@ -78,11 +78,15 @@ interface Rod {
                         // wait for the hook to connect or miss, then pull back
                         switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE)) {
                             // a miss with them close: don't stand there, back off and rod again from further out
-                            if (!Adaptive.hookConnected) {
-                                val o = DuckDueller.bot?.opponent()
-                                val me = mc_.thePlayer
-                                if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
-                            }
+                            // (the hurt flash can arrive a little after the hook is done, so give it a moment)
+                            TimeUtils.setTimeout(fun () {
+                                if (!Adaptive.hookConnected) {
+                                    Tactics.rodMissed()
+                                    val o = DuckDueller.bot?.opponent()
+                                    val me = mc_.thePlayer
+                                    if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
+                                }
+                            }, 150)
                             if (fast) {
                                 // flick away and back: the hook dies when the held item changes, so the next cast
                                 // can go out right away. whoever is in charge switches back to the sword when the
@@ -241,9 +245,14 @@ interface Rod {
         val range = Adaptive.rodRange()
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
-        Movement.stopBackward()
-        if (distance > closeIn) {
+        if (Tactics.missRecently() && distance < closeIn + 3f) {
+            // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again
+            Movement.stopForward()
+            Movement.startBackward()
+            Combat.startRandomStrafe(200, 500)
+        } else if (distance > closeIn + 2f) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
+            Movement.stopBackward()
             Movement.startForward()
             if (distance < closeIn + 10f && !OpponentModel.fleeing) {
                 Combat.startRandomStrafe(300, 800)
@@ -251,7 +260,9 @@ interface Rod {
                 Combat.stopRandomStrafe()
             }
         } else {
-            // in range: let go of W and move with A and D only, the rod does the work
+            // close enough: no advantage, so don't keep pushing in. let go of W and move with A and D, the rod does
+            // the work (they come to us, or the next cast lands)
+            Movement.stopBackward()
             Movement.stopForward()
             Combat.startRandomStrafe(200, 600)
         }

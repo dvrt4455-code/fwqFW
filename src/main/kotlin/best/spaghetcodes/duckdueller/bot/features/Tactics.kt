@@ -284,6 +284,7 @@ object Tactics {
         beingComboed = false
         Mouse.setBlocking(false)
         gateChangedAt = 0L
+        lastRodMiss = 0L
         meleeLockUntil = 0L
         jrArm = -1
         jrPrevHurt = 0
@@ -293,8 +294,17 @@ object Tactics {
         backupEnded = false
     }
 
+    @Volatile var lastRodMiss = 0L
+
+    fun rodMissed() {
+        lastRodMiss = System.currentTimeMillis()
+    }
+
+    fun missRecently(): Boolean = System.currentTimeMillis() - lastRodMiss < 1100
+
     fun rodHit(distance: Float = 0f) {
         val now = System.currentTimeMillis()
+        lastRodMiss = 0L
         lastRodHit = now
         if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
     }
@@ -311,8 +321,8 @@ object Tactics {
     fun isRodHit(distance: Float): Boolean {
         val held = DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
         if (held.contains("rod")) return true
-        // the sword can't reach this far, so a hit shortly after a cast must have been the hook
-        return distance >= 3.6f && System.currentTimeMillis() - Adaptive.lastRodCast < 1500
+        // a hit with anything else in hand was a sword hit, however recent the last cast was
+        return false
     }
 
     fun setPhase(phase: Int) {
@@ -354,45 +364,36 @@ object Tactics {
         return r
     }
 
+    @Volatile var gateWhy = ""
+
     private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
-        if (!hasRod || now < gateGiveUpUntil) {
+        fun off(why: String): Boolean {
             gateSince = 0L
+            gateWhy = why
             return false
         }
+        if (!hasRod) return off("no rod in hotbar")
+        if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
-        if (now < meleeLockUntil) {
-            gateSince = 0L
-            return false
-        }
+        if (now < meleeLockUntil) return off("fighting back")
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
-        if (distance <= MIN_CAST_RANGE) {
-            gateSince = 0L
-            return false
-        }
+        if (distance <= MIN_CAST_RANGE) return off("too close to cast")
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
-        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L) || (combo >= 2 && distance < 6f)) {
-            gateSince = 0L
-            return false
-        }
+        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L)) return off("has rod advantage")
+        if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
-        if (opponentCombo >= 2 && distance < 5.5f) {
-            gateSince = 0L
-            return false
-        }
+        if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")
         // too far away to be worth it, just run in
-        if (distance > 16f) {
-            gateSince = 0L
-            return false
-        }
+        if (distance > 16f) return off("too far (${distance.toInt()})")
         if (gateSince == 0L) gateSince = now
         if (now - gateSince > 20000) {
             // the rod isn't landing, fight normally for a bit
             gateGiveUpUntil = now + 3000
-            gateSince = 0L
-            return false
+            return off("rod not landing")
         }
+        gateWhy = "rodding"
         return true
     }
 

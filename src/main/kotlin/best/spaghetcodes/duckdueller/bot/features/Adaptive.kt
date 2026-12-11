@@ -8,6 +8,7 @@ import com.google.gson.Gson
 import net.minecraft.util.EnumChatFormatting
 import com.google.gson.reflect.TypeToken
 import net.minecraft.entity.player.EntityPlayer
+import net.minecraft.util.Vec3
 import java.io.File
 import kotlin.math.sqrt
 
@@ -76,6 +77,7 @@ object Adaptive {
 
     private var castTicks = -1
     private var castHit = false
+    private var hookNearAt = -1
     private var prevHurt = 0
 
     private var lastLatSign = 0
@@ -156,6 +158,7 @@ object Adaptive {
         lastRodCast = System.currentTimeMillis()
         castTicks = 0
         castHit = false
+        hookNearAt = -1
         hookConnected = false
         // start from the opponent's current hurt flash, otherwise an old hit from before the cast counts as a rod hit
         prevHurt = DuckDueller.bot?.opponent()?.hurtTime ?: 0
@@ -262,9 +265,15 @@ object Adaptive {
         if (castTicks >= 0) {
             castTicks++
             val hook = player.fishEntity
-            // two signals for a hit: the hook latched onto something, or the opponent's hurt flash went up
-            if (hook != null && hook.caughtEntity != null) castHit = true
-            if (castTicks > 1 && opponent.hurtTime > prevHurt) castHit = true
+            // a rod hit needs both: the hook was at the opponent, and he flashed hurt a moment later. the hook
+            // never latches onto players on the client, and a hurt flash alone can be our own sword hit
+            if (hook != null) {
+                val box = opponent.entityBoundingBox.expand(1.0, 1.0, 1.0)
+                if (box.isVecInside(Vec3(hook.posX, hook.posY, hook.posZ))) hookNearAt = castTicks
+            }
+            val fresh = opponent.hurtTime > prevHurt && opponent.hurtTime >= 8
+            val swordRecent = System.currentTimeMillis() - Tactics.lastSwordHit < 350
+            if (fresh && castTicks > 1 && hookNearAt >= 0 && castTicks - hookNearAt <= 7 && !swordRecent) castHit = true
             prevHurt = opponent.hurtTime
             if (castHit) {
                 if (!hookConnected) Tactics.rodHit(d.toFloat()) // tells the rod hit gate and the passive cycle
