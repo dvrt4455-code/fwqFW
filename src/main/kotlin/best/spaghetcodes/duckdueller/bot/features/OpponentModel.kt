@@ -58,6 +58,12 @@ object OpponentModel {
     private var prevDist = -1.0
     private var distRate = 0.0 // blocks per tick, negative = closing
 
+    // they are in the air right now (a jump, a sprint jump in, knockback)
+    @Volatile var airborne = false
+
+    /** a sprint jump toward us: covers about 4 blocks in one jump and can't change direction until it lands */
+    fun jumpingIn(): Boolean = airborne && -radial > 0.12
+
     var fleeing = false
         private set
     var standing = false
@@ -87,6 +93,7 @@ object OpponentModel {
         rodOut = false
         blocking = false
         groundY = 0.0
+        airborne = false
         rodsTakenAt.clear()
         smoothVx = 0.0
         smoothVz = 0.0
@@ -253,6 +260,7 @@ object OpponentModel {
         standing = stillTicks >= 12
 
         if (opp.onGround) groundY = opp.posY
+        airborne = !opp.onGround
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
         oppHoldsSword = held.contains("sword")

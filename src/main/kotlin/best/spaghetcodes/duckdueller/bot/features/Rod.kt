@@ -229,6 +229,20 @@ interface Rod {
 
         if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
 
+        // they jumped in and are about to land on us: no surprise. stay on the ground (from below our reach is full and
+        // theirs isn't), sword out and swinging as they drop into reach, so our hit lands first
+        if (OpponentModel.jumpingIn() && rawDistance <= 3.9f && System.currentTimeMillis() >= Tactics.engageCastUntil) {
+            val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (Mouse.rodAiming || Mouse.isUsingProjectile() || !h.contains("sword")) abortRod() else Tactics.lockMelee(500)
+            DebugLog.event("they jump in at ${"%.2f".format(rawDistance)}: sword up")
+            Mouse.rodPreAim = false
+            Mouse.startTracking()
+            Movement.stopJumping()
+            Movement.startSprinting()
+            Mouse.startLeftAC()
+            return true
+        }
+
         // watchdog: the rod in hand, a hook out and nothing has been cast for a while (the hook is stuck somewhere):
         // drop it so the bot doesn't just stand there holding the rod
         if (player.fishEntity != null && !Mouse.isUsingProjectile() && System.currentTimeMillis() - Adaptive.lastRodCast > 1500) {

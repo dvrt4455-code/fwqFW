@@ -650,9 +650,11 @@ object Mouse {
         // at where he is: lead it by the full time the hook needs (never less than 85% of it, whatever was learned),
         // and go a little past that in the direction he is strafing (the hook is about 1.2 wide against a player
         // box, so a small overshoot still hits if he keeps going and catches him if he speeds up)
-        val radScale = Adaptive.rodLeadScale()
-        val latScale = maxOf(Adaptive.rodLeadScale(), 0.85) * 1.1
-        val strafeOvershoot = 0.2
+        // someone in the air can't change direction until they land: lead them fully, no learned damping
+        val inAir = target is EntityPlayer && !target.onGround
+        val radScale = if (inAir) 1.0 else Adaptive.rodLeadScale()
+        val latScale = if (inAir) 1.0 else maxOf(Adaptive.rodLeadScale(), 0.85) * 1.1
+        val strafeOvershoot = if (inAir) 0.0 else 0.2
 
         rodFlightTicks = -1.0
         var flight = 5.0

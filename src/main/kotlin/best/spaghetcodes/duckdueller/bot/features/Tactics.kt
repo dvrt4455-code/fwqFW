@@ -67,7 +67,9 @@ object Tactics {
      * and the hook (1.5 blocks/tick, slowing) about 3-4 more to arrive. It should land when they are just outside
      * sword reach (3 blocks), so the faster we are closing in on each other, the earlier it has to go.
      */
-    fun engageRodTrigger(closing: Double): Float {
+    fun engageRodTrigger(closingIn: Double): Float {
+        // a sprint jump in closes faster than the smoothed rate shows yet: count it from the start of the jump
+        val closing = if (OpponentModel.jumpingIn()) maxOf(closingIn, OpponentModel.approachSpeed()) + 0.08 else closingIn
         // the hook has to land before they reach sword range (about 3.1 blocks). it takes ~3 ticks to go out (click
         // delay, aim, the next tick) and then flies at about 1.3 blocks a tick. while that happens the gap shrinks by
         // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
@@ -688,7 +690,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < 3.8f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
         var on = raw
         if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
@@ -718,8 +720,10 @@ object Tactics {
     // hovering around a number can't flip it: inside MELEE_ENTER the bot swings (sword only, no rodding), and it
     // stays swinging until they are further than MELEE_EXIT. Outside that it rods unless it already has the advantage.
     // (the enter distance is nudged by what the loss review learned, the gap to the exit distance stays 1 block)
-    val MELEE_ENTER: Float get() = 3.4f + LossReview.meleeEnterAdd.toFloat()
-    val MELEE_EXIT: Float get() = MELEE_ENTER + 1.0f
+    // sword reach is 3 blocks: the sword zone starts just inside 3.2 and ends at 3.6, so anyone close but out of
+    // reach (3.6+) gets rodded instead of the bot waiting there with the sword
+    val MELEE_ENTER: Float get() = 3.2f + LossReview.meleeEnterAdd.toFloat()
+    val MELEE_EXIT: Float get() = MELEE_ENTER + 0.4f
     @Volatile var inMelee = false
 
     fun updateMelee(distance: Float) {
@@ -844,7 +848,7 @@ object Tactics {
         if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
         // (only while they are actually close: a lock left over from a moment ago must not send the bot rushing in)
-        if (now < meleeLockUntil && distance < 5.0f) return off("fighting back")
+        if (now < meleeLockUntil && distance < 3.8f) return off("fighting back")
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
         // (the melee zone is updated by the rod gate tick from the real distance, not the predicted one passed here)
         if (inMelee) return off("melee range, swinging")
