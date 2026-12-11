@@ -14,7 +14,7 @@ import net.minecraft.entity.player.EntityPlayer
 import kotlin.math.atan
 
 // start rodding from this far away
-private const val FAR_CAST = 9.0f
+private const val FAR_CAST = 14.0f
 
 interface Rod {
 

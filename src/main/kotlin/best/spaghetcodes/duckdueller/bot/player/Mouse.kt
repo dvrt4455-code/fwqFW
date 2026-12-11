@@ -180,7 +180,8 @@ object Mouse {
 
     private fun leftACFunc() {
         if (DuckDueller.bot?.toggled() == true && leftAC) {
-            if (!DuckDueller.mc.thePlayer.isUsingItem) {
+            // blocking with the sword (block hitting) must not stop the swings
+            if (!DuckDueller.mc.thePlayer.isUsingItem || blockKey) {
                 val minCPS = DuckDueller.config?.minCPS ?: 10
                 val maxCPS = DuckDueller.config?.maxCPS ?: 14
 
