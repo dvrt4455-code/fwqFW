@@ -224,7 +224,9 @@ interface Rod {
         // a sprinting opponent closes a block in the time a cast takes, so judge by where he will be in a moment
         val distance = OpponentModel.effectiveDistance(rawDistance)
         val hasRod = Inventory.countHotbar("rod") > 0
-        Tactics.updateMelee(distance)
+        // sword range is decided on where they really are: the old predicted distance called a sprinting opponent
+        // "in melee" from about 6 blocks out, which stopped the rod and sent the bot in with W and no advantage
+        Tactics.updateMelee(rawDistance)
         Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)

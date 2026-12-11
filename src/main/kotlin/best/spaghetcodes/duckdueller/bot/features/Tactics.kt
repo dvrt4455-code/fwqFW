@@ -584,16 +584,16 @@ object Tactics {
             if (sinceHit < 700) add(2, "rod hit") else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) add(1, "rod hit a moment ago")
         }
         if (me != null && opp != null) {
-            if (opp.hurtTime > 0) add(1, "they're in knockback")
+            // only an edge we made counts: they are in the knockback of OUR hit. our own sprint or speed toward them
+            // is not an advantage, it's just us pressing W (counting it made the bot think W itself was an advantage)
+            val ourHitRecent = now - lastSwordHit < 500 || now - lastRodHit < 600
+            if (opp.hurtTime > 0 && ourHitRecent) add(1, "they're in our knockback")
             if (me.hurtTime > 0) add(-1, "we're in knockback")
-            if (me.isSprinting && !opp.isSprinting) add(1, "our sprint, not theirs")
-            else if (opp.isSprinting && !me.isSprinting) add(-1, "their sprint, not ours")
+            // they are the one sprinting in at us with a sword: they will likely get the first hit
+            if (opp.isSprinting && OpponentModel.approachSpeed() > 0.2 && (opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true)) add(-1, "they're rushing us")
             val dx = opp.posX - me.posX
             val dz = opp.posZ - me.posZ
             val d = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1)
-            val myToward = ((me.posX - me.prevPosX) * dx + (me.posZ - me.prevPosZ) * dz) / d
-            val theirToward = -((opp.posX - opp.prevPosX) * dx + (opp.posZ - opp.prevPosZ) * dz) / d
-            if (myToward - theirToward > 0.1) add(1, "more momentum") else if (theirToward - myToward > 0.1) add(-1, "they have momentum")
             val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("sword") && d < 8.0) add(1, "no sword in their hand")
             if (OpponentModel.blocking) add(-1, "they're blocking")
@@ -640,7 +640,7 @@ object Tactics {
         // (only while they are actually close: a lock left over from a moment ago must not send the bot rushing in)
         if (now < meleeLockUntil && distance < 5.0f) return off("fighting back")
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
-        updateMelee(distance)
+        // (the melee zone is updated by the rod gate tick from the real distance, not the predicted one passed here)
         if (inMelee) return off("melee range, swinging")
         // the rod keeps missing: fight while they are close, but keep rodding as soon as they are out of reach
         if (now < fightUntil && distance < MELEE_EXIT) return off("rod keeps missing, fighting")
