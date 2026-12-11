@@ -137,7 +137,7 @@ interface Rod {
         val d = EntityUtils.getDistanceNoY(me, opp)
         // fight (don't cast) only when the rod gate has let go, they are comboing us, or they are right on top of us.
         // being in sword range alone is not a reason: the gate rods there on purpose
-        return Tactics.gateSince == 0L || Tactics.underAttack(d) || d <= Tactics.MIN_CAST_RANGE
+        return Tactics.gateSince == 0L || Tactics.underAttack(d) || Tactics.inMelee
     }
 
     /**
@@ -182,6 +182,7 @@ interface Rod {
         // a sprinting opponent closes a block in the time a cast takes, so judge by where he will be in a moment
         val distance = OpponentModel.effectiveDistance(rawDistance)
         val hasRod = Inventory.countHotbar("rod") > 0
+        Tactics.updateMelee(distance)
         Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
@@ -221,7 +222,7 @@ interface Rod {
                 Movement.stopBackward()
             }
             // they are in sword range: nothing rod related may hold the bot back, swing right now
-            if (distance <= Tactics.SWORD_RANGE || Tactics.underAttack(distance)) {
+            if (Tactics.inMelee || Tactics.underAttack(distance)) {
                 val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod()
                 // being hit: change direction often so their aim has to keep correcting
@@ -282,7 +283,7 @@ interface Rod {
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && distance > Tactics.MIN_CAST_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

@@ -25,7 +25,7 @@ object StatsHud {
         Adaptive.hudLine()?.let { lines.add(it) }
         if (DuckDueller.bot?.toggled() == true && DuckDueller.bot?.opponent() != null) {
             lines.add(best.spaghetcodes.duckdueller.bot.player.Mouse.swingDebug())
-            lines.add("rod gate: ${best.spaghetcodes.duckdueller.bot.features.Tactics.gateWhy}")
+            lines.add("rod gate: ${best.spaghetcodes.duckdueller.bot.features.Tactics.gateWhy}${if (best.spaghetcodes.duckdueller.bot.features.Tactics.inMelee) " [MELEE]" else ""}")
         }
         for (line in lines) {
             mc.fontRendererObj.drawStringWithShadow(line, 4f, y, 0xFFFFFF)
