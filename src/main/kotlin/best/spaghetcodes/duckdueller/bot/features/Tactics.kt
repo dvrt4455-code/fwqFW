@@ -95,7 +95,9 @@ object Tactics {
             val flight = if (Mouse.rodFlightTicks > 0.0) Mouse.rodFlightTicks else 3.0
             val landsAt = Adaptive.lastRodCast + 50L + (flight * 50.0).toLong()
             val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing).coerceAtLeast(0.0) else 99.0
-            if (landsAt > now && landsAt - now < ticksToContact * 50.0) return false // our hook gets there first
+            // keep the hook only if it lands with time to spare: if it misses we still need about a tick and a half
+            // to drop the rod and get the sword out before they are in reach
+            if (landsAt > now && (landsAt - now) + MISS_RECOVERY_MS < ticksToContact * 50.0) return false
         }
         return true
     }
@@ -113,11 +115,32 @@ object Tactics {
         // delay, aim, the next tick) and then flies at about 1.3 blocks a tick. while that happens the gap shrinks by
         // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
         val c = closing.coerceIn(0.0, 0.9)
-        val d = (3.1 + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
+        // the landing point is pushed out by the time a miss needs to be answered (sword out, ~1.5 ticks of their run)
+        val landAt = 3.1 + c * (MISS_RECOVERY_MS / 50.0)
+        val d = (landAt + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
         return d.toFloat().coerceIn(4.2f, 9.0f)
     }
 
     @Volatile var lastEngageAt = 0L
+
+    // how long it takes to answer our own rod missing: switch off the rod and have the sword ready (about 1.5 ticks)
+    const val MISS_RECOVERY_MS = 75.0
+
+    /**
+     * Is it safe to throw from here? Thinking one step ahead: if they start running at us the moment they see the
+     * cast (a human needs ~4 ticks to react), can the whole cast - out, flight, and if it misses, the sword back out -
+     * be done before they are in reach? If not, a miss leaves the bot holding the rod in their face: better to get
+     * distance first (or let the sword-first check handle them).
+     */
+    fun safeToCast(me: EntityPlayer, rawDistance: Float): Boolean {
+        val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val approach = maxOf(OpponentModel.approachSpeed(), 0.0)
+        val worstApproach = maxOf(approach, 0.28) // assume they sprint at us as soon as they see it
+        val reactTicks = if (approach > 0.15) 0.0 else 4.0 // already coming: no reaction time
+        val ticksToContact = ((rawDistance - 3.1) / worstApproach).coerceAtLeast(0.0) + reactTicks
+        val castTicks = (if (held.contains("rod")) 0.5 else 1.0) + 2.0 + rawDistance / 1.3 + MISS_RECOVERY_MS / 50.0
+        return castTicks <= ticksToContact
+    }
 
     const val ROD_BACK = 0
     const val MEET = 1
@@ -142,7 +165,9 @@ object Tactics {
         val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val clickWaitMs = (210L - (now - Mouse.lastRClickAt)).coerceAtLeast(0L)
         val readyMs = clickWaitMs + (if (hook != null) 100L else 0L) + (if (held.contains("rod")) 20L else 45L) + 40L
-        val landTicks = readyMs / 50.0 + 1.0 + rawDistance / 1.3
+        // + the time to answer a miss (drop the rod, sword out), scaled up when our rod isn't landing much this fight
+        val missPlan = MISS_RECOVERY_MS / 50.0 * (if (Adaptive.rodHitChance() < 0.3) 1.5 else 1.0)
+        val landTicks = readyMs / 50.0 + 1.0 + rawDistance / 1.3 + missPlan
         // the margin is learned from losses: if meeting them keeps losing the first hit, it rods back more
         // on the back foot meeting them is worse (they have the momentum, we may be in the air): prefer the rod
         val backFoot = if (inDisadvantage()) 1.5 else 0.0

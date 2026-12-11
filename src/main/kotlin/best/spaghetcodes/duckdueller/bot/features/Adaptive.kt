@@ -108,6 +108,9 @@ object Adaptive {
      */
     fun backupChance(): Double = if (enabled() && inFight) playBackup[playArm] else 1.0
 
+    /** how often our rod has been landing this fight (starts from about 35% until there is data) */
+    fun rodHitChance(): Double = (fightHits + 1.4) / (fightCasts + 4.0)
+
     /** 0 = cautious, 1 = balanced, 2 = aggressive (learned per opponent; balanced when learning is off) */
     fun aggression(): Int = if (enabled() && inFight) aggroArm else 1
 
