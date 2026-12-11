@@ -612,7 +612,8 @@ object Tactics {
         Mouse.stopLeftAC()
         Movement.startSprinting()
         Movement.stopBackward()
-        Movement.startForward()
+        // far out, close the gap while dodging; inside rod range don't run at them, just dodge and let the rod work
+        if (distance > 15f) Movement.startForward() else Movement.stopForward()
         Combat.startRandomStrafe(120, 320) // quick A/D changes dodge arrows without jumping
         return true
     }

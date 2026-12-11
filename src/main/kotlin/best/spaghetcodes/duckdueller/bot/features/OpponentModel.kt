@@ -1,5 +1,6 @@
 package best.spaghetcodes.duckdueller.bot.features
 
+import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import net.minecraft.client.Minecraft
 import net.minecraft.entity.player.EntityPlayer
@@ -43,6 +44,8 @@ object OpponentModel {
     var rodsTaken = 0
         private set
     var incomingHook = false
+    private var hookAwayX = 0.0
+    private var hookAwayZ = 0.0
 
     /** their rod hook is out right now: they are holding a rod, not a sword, and have used their cast */
     @Volatile var theirHookOut = false
@@ -192,7 +195,13 @@ object OpponentModel {
                     if (d < 3.0f) near = true
                     if (d < 14f && e.caughtEntity == null) {
                         val dot = e.motionX * (me.posX - e.posX) + e.motionZ * (me.posZ - e.posZ)
-                        if (dot > 0 && sqrt(e.motionX * e.motionX + e.motionZ * e.motionZ) > 0.3) incoming = true
+                        if (dot > 0 && sqrt(e.motionX * e.motionX + e.motionZ * e.motionZ) > 0.3) {
+                            incoming = true
+                            // which side of the hook's path we are on: dodge further to that side, never across it
+                            val side = e.motionX * (me.posZ - e.posZ) - e.motionZ * (me.posX - e.posX)
+                            hookAwayX = if (side >= 0) -e.motionZ else e.motionZ
+                            hookAwayZ = if (side >= 0) e.motionX else -e.motionX
+                        }
                     }
                 }
             }
@@ -214,7 +223,15 @@ object OpponentModel {
         theirHookOut = anyHook
         if (incoming && !wasIncoming && now - lastDodge > 700) {
             lastDodge = now
-            if (Movement.left() || Movement.right()) Movement.swapLeftRight()
+            // step to the side away from the hook's path (A/D relative to where we face), plus a step back if they
+            // aren't chasing. never toward them: that's walking into their follow up
+            val yaw = Math.toRadians(me.rotationYaw.toDouble())
+            val rightX = -kotlin.math.cos(yaw)
+            val rightZ = -kotlin.math.sin(yaw)
+            val dir = if (hookAwayX * rightX + hookAwayZ * rightZ > 0) 1 else -1
+            Combat.dodgeTo(dir, 350)
+            Movement.stopForward()
+            if (!outpacesBackpedal()) Combat.sTap(200)
         }
         wasIncoming = incoming
     }

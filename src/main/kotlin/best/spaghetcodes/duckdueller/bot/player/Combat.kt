@@ -98,6 +98,16 @@ object Combat {
      *  - an edge close by always wins: strafe away from it
      *  - never while a rod cast or bow shot is being aimed (our sideways motion would move the throw)
      */
+    /**
+     * Strafe this way now and keep it for [holdMs] (a dodge): goes through the strafe controller so it doesn't flip
+     * it straight back. -1 = A, 1 = D.
+     */
+    fun dodgeTo(dir: Int, holdMs: Int) {
+        press(dir)
+        holdUntil = System.currentTimeMillis() + holdMs
+        lastFlip = System.currentTimeMillis() // counts as a fresh change: no instant re-flip
+    }
+
     /** called every client tick by the bot */
     fun strafeTick() {
         if (randomStrafe && DuckDueller.bot?.toggled() == true) randomStrafeFunc()
