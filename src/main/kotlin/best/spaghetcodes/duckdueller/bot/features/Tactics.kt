@@ -1478,6 +1478,16 @@ object Tactics {
         // after their hit we have time: for about half a second their next hit can't hurt us, so from about 5 ticks
         // into the knockback (none of it on the knockback tick itself) the rod can go back at them
         if (now - Adaptive.lastRodCast < 350 || me.hurtTime > 5) return false
+        // inside their reach the rod is only safe when they can't hurt us for the next few ticks: we were just hit
+        // (hurtTime 5..1: about 5 more ticks of hit immunity), or they can't swing right now (no sword in hand,
+        // drawing / eating, looking away). otherwise holding the rod in their reach just hands them a free hit
+        if (rawDistance <= theirReach()) {
+            val opp = DuckDueller.bot?.opponent() ?: return false
+            val oppSword = opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+            val immune = me.hurtTime in 1..5
+            val theyCantSwing = !oppSword || opp.isEating || !opponentAimedAtUs()
+            if (!immune && !theyCantSwing) return false
+        }
         return (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
     }
 
