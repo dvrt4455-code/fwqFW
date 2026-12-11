@@ -40,6 +40,55 @@ object Tactics {
     // set every tick by the rod gate: the opponent is landing hits on us
     @Volatile var beingComboed = false
 
+    // while this is in the future the rod gate stays off, so a fight-back can't flip-flop between rod and sword
+    @Volatile var meleeLockUntil = 0L
+    fun lockMelee(ms: Long) {
+        meleeLockUntil = maxOf(meleeLockUntil, System.currentTimeMillis() + ms)
+    }
+
+    // ---------- backing up for space ----------
+
+    private var backupUntil = 0L
+    private var lastBackup = 0L
+    private var wasBackingUp = false
+    @Volatile private var backupEnded = false
+
+    /**
+     * Without a rod hit advantage the bot doesn't just push into the opponent with W (that makes it easy to rod and
+     * counter hit us). When they are in sword range and nothing is going for us, it sometimes steps back with S and
+     * strafes to open the distance to rod range, and the gate takes over from there. Never while they are hitting us.
+     */
+    fun backupActive(distance: Float, combo: Int, hasRod: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        var on = false
+        val noAdvantage = now - lastCloseRodHit > 1400L && combo < 2
+        if (hasRod && noAdvantage && !underAttack(distance)) {
+            if (now < backupUntil) {
+                if (distance >= 4.2f) backupUntil = 0L else on = true
+            } else if (distance <= SWORD_RANGE && now - lastBackup > 2500) {
+                // decide once per entry into melee, most of the time it backs up, sometimes it just trades
+                if (Math.random() < 0.7) {
+                    lastBackup = now
+                    backupUntil = now + 450 + (Math.random() * 350).toLong()
+                    on = true
+                } else {
+                    lastBackup = now - 1200 // ask again a little later
+                }
+            }
+        } else {
+            backupUntil = 0L
+        }
+        if (wasBackingUp && !on) backupEnded = true
+        wasBackingUp = on
+        return on
+    }
+
+    fun consumeBackupEnded(): Boolean {
+        val r = backupEnded
+        backupEnded = false
+        return r
+    }
+
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
     fun underAttack(distance: Float): Boolean = beingComboed && distance < 5.5f
 
@@ -160,6 +209,11 @@ object Tactics {
         wasDisengaging = false
         disengageEnded = false
         beingComboed = false
+        meleeLockUntil = 0L
+        backupUntil = 0L
+        lastBackup = 0L
+        wasBackingUp = false
+        backupEnded = false
     }
 
     fun rodHit(distance: Float = 0f) {
@@ -212,6 +266,11 @@ object Tactics {
     private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
         if (!hasRod || now < gateGiveUpUntil) {
+            gateSince = 0L
+            return false
+        }
+        // fighting back after being hit: stay on the sword for a moment
+        if (now < meleeLockUntil) {
             gateSince = 0L
             return false
         }

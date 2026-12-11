@@ -134,6 +134,7 @@ interface Rod {
         if (Mouse.rClickDown) Mouse.rClickUp()
         Inventory.setInvItem("sword")
         Mouse.startLeftAC()
+        Tactics.lockMelee(700)
     }
 
     private fun reelIn(seq: Int) {
@@ -163,6 +164,7 @@ interface Rod {
     fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
         val hasRod = Inventory.countHotbar("rod") > 0
         Tactics.beingComboed = opponentCombo >= 1
+        if (Tactics.underAttack(distance)) Tactics.lockMelee(1500)
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
@@ -174,6 +176,19 @@ interface Rod {
             return true
         }
         if (Tactics.consumeDisengageEnded()) {
+            Movement.stopBackward()
+        }
+
+        // no advantage and they are close: step back and strafe for rod range instead of pushing in with W
+        if (Tactics.backupActive(distance, combo, hasRod)) {
+            Mouse.startTracking()
+            Movement.stopForward()
+            Movement.startBackward()
+            Combat.startRandomStrafe(250, 600)
+            if (player.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) Mouse.startLeftAC()
+            return true
+        }
+        if (Tactics.consumeBackupEnded()) {
             Movement.stopBackward()
         }
 
