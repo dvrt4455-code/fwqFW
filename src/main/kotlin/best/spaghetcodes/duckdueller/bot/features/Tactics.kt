@@ -159,6 +159,21 @@ object Tactics {
      * server add lag: what we see of them is half our ping old, they see us where we were half their ping ago, and
      * servers allow some reach leniency for that. In practice ~3.8-4 blocks, a bit more the higher our ping.
      */
+    /**
+     * We have the sword out and they are within their reach of us (a little over): a sword exchange is on. Backing up
+     * here only loses it; the bot stays forward and sprinting instead.
+     */
+    fun inSwordExchange(): Boolean {
+        val me = DuckDueller.mc.thePlayer ?: return false
+        val opp = DuckDueller.bot?.opponent() ?: return false
+        if (me.heldItem?.unlocalizedName?.lowercase()?.contains("sword") != true) return false
+        if (Mouse.rodAiming || Mouse.isUsingProjectile()) return false
+        // only while we are actually swinging: between casts the bot rests on the sword at rod range, and backing
+        // off there is fine. the reach is capped at real melee range so a big learned lag reach doesn't stretch it
+        if (!Mouse.leftACOn()) return false
+        return EntityUtils.getDistanceNoY(me, opp) <= minOf(theirReach(), 4.3f) + 0.3f
+    }
+
     fun theirReach(): Float {
         val base = (3.8 + 0.06 * pingTicks()).toFloat().coerceAtMost(4.3f)
         // what actually happens on this server beats any formula: the distance (as we see it) at which their sword

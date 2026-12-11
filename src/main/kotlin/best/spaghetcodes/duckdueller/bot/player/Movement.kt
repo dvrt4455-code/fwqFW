@@ -31,6 +31,12 @@ object Movement {
     }
 
     fun startBackward() {
+        // never walk backwards in a sword fight: S can't sprint, so we hit without sprint knockback, take theirs in
+        // full, and they out-reach us as we drift back. in an exchange the answer is W, sprint and hit
+        if (Tactics.inSwordExchange()) {
+            if (backward) stopBackward()
+            return
+        }
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindBack.keyCode, true)

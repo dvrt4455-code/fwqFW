@@ -425,6 +425,26 @@ object OpponentModel {
         return pos
     }
 
+    fun leadVelocity(horizon: Double = 7.0): DoubleArray? {
+        if (samples < 4) return null
+        // split into the part along the line to us and the sideways part
+        val rad = smoothVx * lastUx + smoothVz * lastUz
+        val lx = smoothVx - rad * lastUx
+        val lz = smoothVz - rad * lastUz
+        lateralSpeedNow = sqrt(lx * lx + lz * lz)
+        // sideways lead from the run model: they keep going for the rest of an average run, and after that they are
+        // about as likely to be coming back as going on, so that part counts half and backwards
+        var lateral = 1.0
+        if (!standing && strafeRate >= 1.0) {
+            val rem = (avgHold - latRun).coerceAtLeast(0.0)
+            val h = horizon.coerceAtLeast(1.0)
+            val net = if (h <= rem) h else rem - 0.5 * (h - rem)
+            lateral = (net / h).coerceIn(-0.3, 1.0)
+        }
+        // a bigger adaptive scale is applied by the caller on top of this
+        return doubleArrayOf(rad * lastUx + lx * lateral, rad * lastUz + lz * lateral)
+    }
+
     /** extra blocks to the distance it casts from: reach them when they are running, or sitting behind a block */
     fun rangeBonus(): Float {
         var b = 0f

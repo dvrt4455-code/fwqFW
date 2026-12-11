@@ -266,6 +266,19 @@ interface Rod {
 
         // hit and back: we just landed our hit, step back out of their reach while they are knocked away, sword still
         // out (if they come straight back in reach it swings), then the rod takes over again from range
+        if (Tactics.inSwordExchange() && (Tactics.hitAndBackActive(rawDistance) || Tactics.disengageActive(distance, combo, opponentCombo, hasRod) ||
+                    Tactics.backupActive(distance, combo, hasRod))) {
+            // we wanted space, but they are in reach with our sword out: backing up now just hands them the trade.
+            // fight it out forward (sprint hits push them out; then the back-off carries on from out of reach)
+            Mouse.rodPreAim = false
+            Mouse.startTracking()
+            Movement.stopBackward()
+            Movement.startForward()
+            Movement.startSprinting()
+            Mouse.startLeftAC()
+            Combat.startRandomStrafe(150, 350)
+            return true
+        }
         if (Tactics.hitAndBackActive(rawDistance)) {
             Mouse.rodPreAim = false
             Mouse.startTracking()

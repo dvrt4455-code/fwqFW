@@ -157,7 +157,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
                 Mouse.startTracking()
                 Movement.startSprinting()
-                if (Tactics.underAttack(distance) && distance <= Tactics.theirReach()) {
+                if (Tactics.inSwordExchange() || (Tactics.underAttack(distance) && distance <= Tactics.theirReach())) {
                     // being comboed in their reach: standing still is how you stay in a combo. keep sprinting into them
                     // so our hit back lands with knockback, and keep strafing out of their aim
                     Movement.startForward()
