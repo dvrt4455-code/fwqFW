@@ -33,6 +33,16 @@ object Tactics {
     // inside this distance a sword hit is possible, no need to rod first
     const val SWORD_RANGE = 3.5f
 
+    // with the sword out the bot keeps swinging up to this far, even a bit out of reach (the swing costs nothing and
+    // the hit lands as soon as they step in)
+    const val SWING_RANGE = 4.3f
+
+    // set every tick by the rod gate: the opponent is landing hits on us
+    @Volatile var beingComboed = false
+
+    /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
+    fun underAttack(distance: Float): Boolean = beingComboed && distance < 5.5f
+
     // ---------- rod hit gate ----------
 
     // when the current gate started, 0 = not active
@@ -61,7 +71,7 @@ object Tactics {
             } else {
                 // the sword burst has run its course (how long that is gets learned) and nothing is going on
                 val burstOver = lastCloseRodHit > 0 && now - lastCloseRodHit > Adaptive.gateReleaseMs() + 600
-                if (burstOver && distance <= SWORD_RANGE && combo <= 1 && opponentCombo < 2 && now - lastDisengage > 2500) {
+                if (burstOver && distance <= SWORD_RANGE && combo <= 1 && opponentCombo < 1 && now - lastDisengage > 2500) {
                     disengageUntil = now + 700
                     lastDisengage = now
                     on = true
@@ -149,6 +159,7 @@ object Tactics {
         lastDisengage = 0L
         wasDisengaging = false
         disengageEnded = false
+        beingComboed = false
     }
 
     fun rodHit(distance: Float = 0f) {
@@ -211,12 +222,12 @@ object Tactics {
         }
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
-        if (now - lastCloseRodHit < Adaptive.gateReleaseMs() || (combo >= 1 && distance < 4.5f)) {
+        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L) || (combo >= 2 && distance < 4.5f)) {
             gateSince = 0L
             return false
         }
         // they are on top of us comboing, hit back instead of backing off
-        if (opponentCombo >= 2 && distance < 3.5f) {
+        if (opponentCombo >= 1 && distance < 5.5f) {
             gateSince = 0L
             return false
         }
@@ -226,9 +237,9 @@ object Tactics {
             return false
         }
         if (gateSince == 0L) gateSince = now
-        if (now - gateSince > 9000) {
+        if (now - gateSince > 20000) {
             // the rod isn't landing, fight normally for a bit
-            gateGiveUpUntil = now + 6000
+            gateGiveUpUntil = now + 3000
             gateSince = 0L
             return false
         }

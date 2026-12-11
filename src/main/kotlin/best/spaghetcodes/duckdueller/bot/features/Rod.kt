@@ -119,7 +119,8 @@ interface Rod {
     private fun opponentInMelee(): Boolean {
         val opp = DuckDueller.bot?.opponent() ?: return false
         val me = mc_.thePlayer ?: return false
-        return EntityUtils.getDistanceNoY(me, opp) <= Tactics.SWORD_RANGE
+        val d = EntityUtils.getDistanceNoY(me, opp)
+        return d <= Tactics.SWORD_RANGE || Tactics.underAttack(d)
     }
 
     /**
@@ -161,6 +162,7 @@ interface Rod {
      */
     fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
         val hasRod = Inventory.countHotbar("rod") > 0
+        Tactics.beingComboed = opponentCombo >= 1
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
@@ -182,7 +184,7 @@ interface Rod {
                 Movement.stopBackward()
             }
             // they are in sword range: nothing rod related may hold the bot back, swing right now
-            if (distance <= Tactics.SWORD_RANGE) {
+            if (distance <= Tactics.SWORD_RANGE || Tactics.underAttack(distance)) {
                 val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod()
                 else if (h.contains("sword")) Mouse.startLeftAC()
@@ -200,7 +202,12 @@ interface Rod {
 
         Mouse.startTracking()
         Movement.startSprinting()
-        if (distance > Tactics.SWORD_RANGE) Mouse.stopLeftAC()
+        // sword out and they are (nearly) in reach: swing
+        if (distance > Tactics.SWING_RANGE) {
+            Mouse.stopLeftAC()
+        } else if (player.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+            Mouse.startLeftAC()
+        }
 
         val range = Adaptive.rodRange()
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
@@ -220,7 +227,7 @@ interface Rod {
             Combat.startRandomStrafe(200, 600)
         }
 
-        if (distance > range + 4f && !Mouse.isUsingProjectile()) {
+        if (distance > 12f && !Mouse.isUsingProjectile()) {
             Movement.startJumping()
         } else {
             Movement.stopJumping()
