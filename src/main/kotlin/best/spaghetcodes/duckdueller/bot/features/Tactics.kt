@@ -733,6 +733,8 @@ object Tactics {
         counterChargeUntil = 0L
         hitAndBackUntil = 0L
         hitsInRow = 0
+        rodPressUntil = 0L
+        rodBackOffUntil = 0L
         disadvantageUntil = 0L
         disadvantageWhy = ""
         engageSeq = -1
@@ -821,6 +823,73 @@ object Tactics {
             hitsInRow = 0
         }
     }
+
+    // ---------- pressing in on a rod opening ----------
+
+    @Volatile var rodPressUntil = 0L
+    @Volatile var rodPressWhy = ""
+    @Volatile private var rodPressStart = 0L
+    @Volatile var rodBackOffUntil = 0L
+    private var openingGoneSince = 0L
+
+    /**
+     * Is the opponent in a spot where a rod should land? Then it's worth walking up into close rod range to throw it.
+     *  - standing still, or moving in a straight line (not changing strafe direction): easy to lead
+     *  - in the air: can't change direction until they land
+     *  - using an item (drawing the bow, eating, blocking): moving at a crawl
+     *  - their rod is out: they are busy with it, not dodging
+     *  - looking away from us: they can't react to the cast
+     */
+    fun rodOpening(opp: EntityPlayer, distance: Float): String {
+        if (distance > 9f || distance < 3.6f) return ""
+        val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        return when {
+            opp.isEating -> if (held.contains("bow")) "drawing their bow" else if (held.contains("sword")) "blocking" else "eating"
+            OpponentModel.theirHookOut && !held.contains("sword") -> "their rod is out"
+            OpponentModel.airborne && !OpponentModel.jumpingIn() -> "in the air"
+            OpponentModel.standing -> "standing still"
+            OpponentModel.strafeRate < 0.5 && OpponentModel.speed() > 0.05 -> "moving in a straight line"
+            (opponentAimOffset()?.let { kotlin.math.abs(it) > 60.0 } ?: false) -> "looking away"
+            else -> ""
+        }
+    }
+
+    /**
+     * Every tick: start pressing in when a rod opening shows up, and stop when it's gone (for a moment), when a rod
+     * hit lands (then the advantage takes over), or when a cast made while pressing misses: then it didn't work,
+     * back off to rod range again.
+     */
+    fun rodPressTick(opp: EntityPlayer, distance: Float) {
+        val now = System.currentTimeMillis()
+        val why = rodOpening(opp, distance)
+        if (now < rodPressUntil) {
+            if (lastRodHit > rodPressStart) {
+                rodPressUntil = 0L // it worked: the rod advantage takes over
+            } else if (lastRodMiss > rodPressStart) {
+                rodPressUntil = 0L
+                rodBackOffUntil = now + 900
+                DebugLog.event("press in didn't work (rod missed): backing off")
+            } else if (why.isEmpty()) {
+                if (openingGoneSince == 0L) openingGoneSince = now
+                if (now - openingGoneSince > 300) {
+                    rodPressUntil = 0L
+                    rodBackOffUntil = now + 600
+                    DebugLog.event("opening gone: backing off")
+                }
+            } else {
+                openingGoneSince = 0L
+            }
+        } else if (why.isNotEmpty() && now >= rodBackOffUntil && !inDisadvantage()) {
+            rodPressStart = now
+            rodPressUntil = now + 1800
+            rodPressWhy = why
+            openingGoneSince = 0L
+            DebugLog.event("rod opening ($why): pressing in")
+        }
+    }
+
+    fun pressingForRod(): Boolean = System.currentTimeMillis() < rodPressUntil && !inDisadvantage()
+    fun backingOffAfterPress(): Boolean = System.currentTimeMillis() < rodBackOffUntil
 
     // ---------- hit and back ----------
 

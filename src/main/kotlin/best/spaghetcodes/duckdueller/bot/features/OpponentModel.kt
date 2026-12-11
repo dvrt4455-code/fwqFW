@@ -142,6 +142,9 @@ object OpponentModel {
         return y
     }
 
+    /** their overall speed, blocks per tick (smoothed) */
+    fun speed(): Double = speed
+
     /** how fast they are moving toward us, blocks per tick (sprint is about 0.28, sprint jumping about 0.36) */
     fun approachSpeed(): Double = -radial
 
