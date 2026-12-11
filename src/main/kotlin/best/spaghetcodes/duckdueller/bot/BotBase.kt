@@ -346,6 +346,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                     safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
                     // (the rod gate used to be the only caller: while backing off at low health it never ran, and the
                     // bot stayed in "melee" mode, sword out and not rodding, from 10 blocks away)
+                    safely("walls") { Tactics.wallTick(mc.thePlayer) }
                     safely("zone") {
                         val dz = EntityUtils.getDistanceNoY(mc.thePlayer, it)
                         Tactics.updateMelee(dz)

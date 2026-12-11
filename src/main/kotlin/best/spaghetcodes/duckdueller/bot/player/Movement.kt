@@ -34,6 +34,11 @@ object Movement {
     fun startBackward() {
         // never walk backwards in a sword fight: S can't sprint, so we hit without sprint knockback, take theirs in
         // full, and they out-reach us as we drift back. in an exchange the answer is W, sprint and hit
+        // nothing behind us to back into (wall, drop, border): no S, the strafe takes us out sideways instead
+        if (Tactics.backBlocked()) {
+            if (backward) stopBackward()
+            return
+        }
         if (Tactics.inSwordExchange() && !Tactics.sTapping()) {
             if (backward) stopBackward()
             return

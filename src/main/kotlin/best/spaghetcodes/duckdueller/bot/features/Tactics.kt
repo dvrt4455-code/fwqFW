@@ -1656,9 +1656,65 @@ object Tactics {
      * Which way to strafe to stay away from an edge: 1 = go right (there is an edge on the left), -1 = go left,
      * 0 = no edge close by
      */
+    // ---------- walls, drops and the border ----------
+    // free space (blocks, up to 3) behind us and to each side, relative to where we face (we face the opponent).
+    // blocked = a wall at body height, a drop of more than ~1.5 blocks, or the world border
+    @Volatile var spaceBehind = 3.0
+    @Volatile var spaceLeft = 3.0
+    @Volatile var spaceRight = 3.0
+    private var lastWallLog = 0L
+
+    private fun freeAlong(p: EntityPlayer, ux: Double, uz: Double, maxDist: Double): Double {
+        val w = DuckDueller.mc.theWorld ?: return maxDist
+        var d = 0.5
+        while (d <= maxDist) {
+            val ox = ux * d
+            val oz = uz * d
+            if (w.getCollidingBoundingBoxes(p, p.entityBoundingBox.offset(ox, 0.05, oz)).isNotEmpty()) return d - 0.5
+            if (w.getCollidingBoundingBoxes(p, p.entityBoundingBox.offset(ox, -1.6, oz)).isEmpty()) return d - 0.5
+            if (w.worldBorder.getClosestDistance(p.posX + ox, p.posZ + oz) < 0.6) return d - 0.5
+            d += 0.5
+        }
+        return maxDist
+    }
+
+    /** our back is against something: walking backwards is no longer an option */
+    fun backBlocked(): Boolean = spaceBehind < 1.0
+    /** close to being cornered: get out sideways before it's too late */
+    fun cornered(): Boolean = spaceBehind < 2.0
+
+    fun wallTick(me: EntityPlayer) {
+        try {
+            val yaw = Math.toRadians(me.rotationYaw.toDouble())
+            val fx = -sin(yaw)
+            val fz = cos(yaw)
+            val rx = -cos(yaw)
+            val rz = -sin(yaw)
+            spaceBehind = freeAlong(me, -fx, -fz, 3.0)
+            spaceRight = freeAlong(me, rx, rz, 3.0)
+            spaceLeft = freeAlong(me, -rx, -rz, 3.0)
+        } catch (e: Exception) {
+            spaceBehind = 3.0; spaceLeft = 3.0; spaceRight = 3.0
+        }
+        if (backBlocked() && Movement.backward()) {
+            Movement.stopBackward()
+            val now = System.currentTimeMillis()
+            if (now - lastWallLog > 1500) {
+                lastWallLog = now
+                DebugLog.event("back to the wall/edge (${"%.1f".format(spaceBehind)} behind): sliding out to the ${if (spaceLeft > spaceRight) "left" else "right"}")
+            }
+        }
+    }
+
     fun edgeBias(): Int {
         val p = DuckDueller.mc.thePlayer ?: return 0
         if (DuckDueller.mc.theWorld == null) return 0
+        // getting cornered: strafe out toward the side with more room, and keep going that way until there is room
+        // behind again (backing into a wall leaves only one way to go: straight into their combo)
+        if (cornered() && abs(spaceLeft - spaceRight) >= 0.5) return if (spaceRight > spaceLeft) 1 else -1
+        // a wall or drop right beside us: don't strafe into it
+        if (spaceLeft < 0.6 && spaceRight >= 1.0) return 1
+        if (spaceRight < 0.6 && spaceLeft >= 1.0) return -1
         return try {
             val left = WorldUtils.airOnLeft(p, 2f)
             val right = WorldUtils.airOnRight(p, 2f)
