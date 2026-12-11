@@ -148,7 +148,7 @@ object Mouse {
         // still getting the rod hit in, or playing passive: only swing when they are actually in reach
         if (best.spaghetcodes.duckdueller.bot.features.Brain.rodding()) {
             val opp = DuckDueller.bot?.opponent()
-            if (opp == null || EntityUtils.getDistanceNoY(player, opp) > Tactics.SWING_RANGE) return true
+            if (opp == null || EntityUtils.getDistanceNoY(player, opp) > maxOf(Tactics.SWING_RANGE, Tactics.theirReach() + 0.3f)) return true
         }
         return false
     }

@@ -1579,6 +1579,13 @@ object Tactics {
         // after their hit we have time: for about half a second their next hit can't hurt us, so from about 5 ticks
         // into the knockback (none of it on the knockback tick itself) the rod can go back at them
         if (now - Adaptive.lastRodCast < 350 || me.hurtTime > 5) return false
+        // they are charging in: the throw (switch, aim, half a ping, flight) has to land before they are in reach,
+        // otherwise the bot stands there holding the rod and takes the hit. too late -> the sword (DEFEND) instead
+        val approach = OpponentModel.approachSpeed()
+        if (approach > 0.12 && rawDistance > theirReach()) {
+            val throwTicks = 2.0 + pingTicks() * 0.5 + rawDistance / 1.3
+            if ((rawDistance - theirReach()) / approach < throwTicks) return false
+        }
         // inside their reach the rod is only safe when they can't hurt us for the next few ticks: we were just hit
         // (hurtTime 5..1: about 5 more ticks of hit immunity), or they can't swing right now (no sword in hand,
         // drawing / eating, looking away). otherwise holding the rod in their reach just hands them a free hit

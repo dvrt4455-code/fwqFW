@@ -322,7 +322,7 @@ interface Rod {
                     if (rawDistance < 1.2f || (rawDistance < 2.7f && combo >= 1)) Movement.stopForward() else Movement.startForward()
                     Combat.startRandomStrafe(150, 350)
                 }
-                if (rawDistance <= maxOf(Tactics.SWING_RANGE, Tactics.ourReach() + 0.3f)) Mouse.startLeftAC() else Mouse.stopLeftAC()
+                if (rawDistance <= maxOf(Tactics.SWING_RANGE, Tactics.ourReach() + 0.3f, Tactics.theirReach() + 0.3f)) Mouse.startLeftAC() else Mouse.stopLeftAC()
             }
             Brain.Plan.COMBO_BREAK, Brain.Plan.ROD_FIRST -> {
                 Mouse.stopLeftAC()
@@ -359,7 +359,9 @@ interface Rod {
                 val hitRecently = Tactics.underAttack(rawDistance) || now - Tactics.lastHitTaken < 600
                 if (rawDistance <= Tactics.ourReach() + 0.3f) Movement.startForward() else Movement.stopForward()
                 Combat.startRandomStrafe(150, 350)
-                val swingRange = if (hitRecently) Tactics.ourReach() + 0.6f else Tactics.ourReach() + 0.2f
+                // swing wherever they can hit us from (their hits land from 4-5 blocks on this server: swinging only
+                // inside our usual reach left it standing there not swinging while they hit it)
+                val swingRange = maxOf(Tactics.SWING_RANGE, Tactics.theirReach() + 0.3f, if (hitRecently) Tactics.ourReach() + 0.6f else 0f)
                 if (rawDistance <= swingRange) Mouse.startLeftAC() else Mouse.stopLeftAC()
             }
             Brain.Plan.ROD -> rodPlay(player, opp, rawDistance)
@@ -374,7 +376,10 @@ interface Rod {
      */
     private fun rodPlay(player: EntityPlayer, opp: EntityPlayer, rawDistance: Float) {
         val now = System.currentTimeMillis()
-        Mouse.stopLeftAC()
+        // between casts the sword is in hand: if they are in reach, it swings (it used to just stand there)
+        val swordIn = player.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+        if (swordIn && !Mouse.rodAiming && rawDistance <= maxOf(Tactics.SWING_RANGE, Tactics.theirReach() + 0.3f)) Mouse.startLeftAC()
+        else Mouse.stopLeftAC()
         // the aim follows the hook's solution the whole time, so a cast never has to snap the camera
         Mouse.rodPreAim = rawDistance > Tactics.MELEE_EXIT
         Movement.stopJumping()
