@@ -105,7 +105,12 @@ object Tactics {
     }
 
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
-    fun underAttack(distance: Float): Boolean = beingComboed && distance < 4.6f
+    fun underAttack(distance: Float): Boolean =
+        (beingComboed && distance < 4.6f) || (System.currentTimeMillis() - lastHitTaken < 1500L && distance < 5.6f)
+
+    /** when they last hit us (sword or rod): a hit from this close means they are in range, so fight instead of rodding */
+    @Volatile var lastHitTaken = 0L
+    fun noteHitTaken() { lastHitTaken = System.currentTimeMillis() }
 
     // ---------- block hitting ----------
 
@@ -284,6 +289,7 @@ object Tactics {
         gateGiveUpUntil = 0L
         wasGate = false
         gateReleased = false
+        lastHitTaken = 0L
         passiveOn = false
         passivePhase = PHASE_ROD
         phaseStart = 0L

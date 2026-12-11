@@ -34,6 +34,24 @@ interface Retreat : Rod, Gap {
         }
 
         val now = System.currentTimeMillis()
+
+        // right on top of us: passive play doesn't mean letting them hit us for free. fight back with the sword
+        // (swing, strafe, no backing off, no rod) until they are out of reach again
+        if (distance < 3.6f || (Tactics.underAttack(distance) && distance < 5.0f)) {
+            Mouse.startTracking()
+            Movement.startSprinting()
+            Movement.stopBackward()
+            if (distance > 2.2f) Movement.startForward() else Movement.stopForward()
+            Combat.startRandomStrafe(150, 380)
+            val held = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (!held.contains("sword")) {
+                if (!Mouse.isUsingProjectile() && !Mouse.rClickDown) Inventory.setInvItem("sword")
+            } else {
+                Mouse.startLeftAC()
+            }
+            return true
+        }
+
         if (!Tactics.passiveOn) {
             Tactics.passiveOn = true
             Tactics.setPhase(Tactics.PHASE_ROD)

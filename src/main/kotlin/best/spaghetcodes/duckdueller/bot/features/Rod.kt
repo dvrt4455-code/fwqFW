@@ -208,7 +208,8 @@ interface Rod {
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
             Mouse.startTracking()
-            Mouse.stopLeftAC()
+            // backing off never means stopping the swing while they are still in reach
+            if (distance <= Tactics.SWING_RANGE && player.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) Mouse.startLeftAC() else Mouse.stopLeftAC()
             Movement.stopForward()
             Movement.startBackward()
             Combat.startRandomStrafe(300, 700)
