@@ -15,13 +15,15 @@ object StatsHud {
     fun onRender(ev: RenderGameOverlayEvent.Post) {
         if (ev.type != RenderGameOverlayEvent.ElementType.ALL) return
         if (DuckDueller.config?.showStatsHud == false) return
-        if (DuckDueller.bot?.toggled() != true && Session.wins + Session.losses == 0) return
-
         val mc = DuckDueller.mc
         if (mc.thePlayer == null || mc.gameSettings.showDebugInfo) return
 
-        var y = 4f
+        // hudLines() loads the all time totals, so check after it: the counter stays up whenever there is anything
+        // to show (it used to vanish after a restart with the bot off, because this session was still 0 - 0)
         val lines = ArrayList(Session.hudLines())
+        if (DuckDueller.bot?.toggled() != true && Session.wins + Session.losses + Session.totalWins + Session.totalLosses == 0) return
+
+        var y = 4f
         Adaptive.hudLine()?.let { lines.add(it) }
         if (DuckDueller.bot?.toggled() == true && DuckDueller.bot?.opponent() != null) {
             lines.add(best.spaghetcodes.duckdueller.bot.player.Mouse.swingDebug())
