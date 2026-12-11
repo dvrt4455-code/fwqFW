@@ -267,6 +267,8 @@ interface Rod {
         }
 
         val range = Adaptive.rodRange()
+        // the distance the bot wants between them and itself while rodding: out of sword reach with room to spare
+        val keepAway = 6.0f + OpponentModel.rangeBonus().coerceAtMost(1f)
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
         if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 6f)) {
@@ -274,7 +276,7 @@ interface Rod {
             Movement.stopForward()
             Movement.startBackward()
             Combat.startRandomStrafe(200, 500)
-        } else if (distance > closeIn + 2f) {
+        } else if (distance > keepAway + 2.5f) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
             Movement.stopBackward()
             Movement.startForward()
@@ -288,7 +290,9 @@ interface Rod {
             // the work (they come to us, or the next cast lands). when they are right at the edge of sword range and
             // we have nothing going, step back as well (S with a strafe) to keep the room a rod needs
             Movement.stopForward()
-            if (distance < 5.2f && Tactics.advantageScore < 1) Movement.startBackward() else Movement.stopBackward()
+            // keep-away: rod from a distance and never let them reach sword range. inside the keep-away distance the
+            // bot steps back (S) while strafing and casting, the rod's knockback is what actually makes room
+            if (distance < keepAway) Movement.startBackward() else Movement.stopBackward()
             Combat.startRandomStrafe(200, 600)
         }
 
