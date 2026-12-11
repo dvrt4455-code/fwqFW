@@ -1376,7 +1376,9 @@ object Tactics {
     fun mayPush(distance: Float, combo: Int): Boolean {
         val now = System.currentTimeMillis()
         if (hitAndBackActive(distance)) return false
-        if (distance > 6f) return true
+        // far apart: walking up is fine (the rod gate handles rod range). "far" is measured from their real reach:
+        // a fixed 6 let the bot walk in and swing without a rod hit wherever the lag reach was over 6
+        if (distance > maxOf(6f, theirReach() + 2.5f)) return true
         if (rodAdvantageLive(distance)) return true
         if (bigHpLead() && !underAttack(distance)) return true
         // low on health: no pressing on just because we hit last, only a rod hit we can use sends us in
