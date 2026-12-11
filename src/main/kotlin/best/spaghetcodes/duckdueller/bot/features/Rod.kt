@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.StateManager
 import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
@@ -35,6 +36,7 @@ interface Rod {
 
         val fast = DuckDueller.config?.fastRod ?: true
         val seq = Adaptive.nextRodSeq()
+        DebugLog.event("useRod #$seq")
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
@@ -62,6 +64,7 @@ interface Rod {
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
+                        DebugLog.event("CAST #$seq sent")
                         Mouse.useItemOnce()
 
                         val castAt = System.currentTimeMillis()
@@ -120,6 +123,7 @@ interface Rod {
     private fun flickRod(seq: Int) {
         if (seq != Adaptive.rodSeq) return
         if (mc_.thePlayer?.fishEntity == null) return // already gone
+        DebugLog.event("flick away to drop hook")
         Inventory.setInvItem("sword")
         // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
         TimeUtils.setTimeout(fun () {
@@ -145,6 +149,7 @@ interface Rod {
      * and the sword comes out.
      */
     private fun abortRod() {
+        DebugLog.event("abortRod -> sword")
         Adaptive.nextRodSeq()
         Mouse.setUsingProjectile(false)
         Mouse.rodAiming = false

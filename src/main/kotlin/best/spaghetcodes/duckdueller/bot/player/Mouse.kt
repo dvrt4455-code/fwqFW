@@ -259,6 +259,8 @@ object Mouse {
 
     fun isBlocking(): Boolean = blockKey
 
+    fun leftACOn(): Boolean = leftAC
+
     // a sword in hand that is being "used" is just blocking, which never stops a swing in 1.8
     private fun swordHeld(): Boolean =
         DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true

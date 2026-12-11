@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
@@ -47,6 +48,7 @@ object Tactics {
     // while this is in the future the rod gate stays off, so a fight-back can't flip-flop between rod and sword
     @Volatile var meleeLockUntil = 0L
     fun lockMelee(ms: Long) {
+        DebugLog.event("melee lock ${ms}ms")
         meleeLockUntil = maxOf(meleeLockUntil, System.currentTimeMillis() + ms)
     }
 
@@ -91,6 +93,7 @@ object Tactics {
     fun requestBackup(ms: Long) {
         val now = System.currentTimeMillis()
         if (now - lastBackup < 600) return
+        DebugLog.event("backup requested ${ms}ms")
         lastBackup = now
         backupUntil = now + ms
     }
@@ -298,6 +301,7 @@ object Tactics {
     @Volatile var lastRodMiss = 0L
 
     fun rodMissed() {
+        DebugLog.event("rod MISSED")
         lastRodMiss = System.currentTimeMillis()
     }
 
@@ -308,6 +312,7 @@ object Tactics {
         lastRodMiss = 0L
         lastRodHit = now
         if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
+        DebugLog.event("ROD HIT at ${"%.2f".format(distance)}")
     }
 
     fun swordHit() {
@@ -353,7 +358,10 @@ object Tactics {
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L
         }
-        if (on != wasGate) gateChangedAt = now
+        if (on != wasGate) {
+            gateChangedAt = now
+            DebugLog.event("rod gate ${if (on) "ON" else "OFF"} ($gateWhy)")
+        }
         if (wasGate && !on) gateReleased = true
         wasGate = on
         return on
@@ -375,11 +383,13 @@ object Tactics {
     @Volatile var inMelee = false
 
     fun updateMelee(distance: Float) {
+        val was = inMelee
         if (inMelee) {
             if (distance >= MELEE_EXIT) inMelee = false
         } else if (distance <= MELEE_ENTER) {
             inMelee = true
         }
+        if (was != inMelee) DebugLog.event("zone -> ${if (inMelee) "MELEE" else "range"} at ${"%.2f".format(distance)}")
     }
 
     private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {

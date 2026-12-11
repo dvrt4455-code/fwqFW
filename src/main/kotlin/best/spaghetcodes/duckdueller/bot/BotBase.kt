@@ -156,11 +156,13 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (entity != null) {
                             if (entity.entityId == attackedID) {
                                 attackedID = -1
+                                DebugLog.event("we hit them (held ${mc.thePlayer?.heldItem?.unlocalizedName})")
                                 onAttack()
                                 combo++
                                 opponentCombo = 0
                                 ticksSinceHit = 0
                             } else if (mc.thePlayer != null && entity.entityId == mc.thePlayer.entityId) {
+                                DebugLog.event("they hit us")
                                 onAttacked()
                                 combo = 0
                                 opponentCombo++
@@ -307,6 +309,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponent?.let {
                     safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
                     safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
+                    safely("debug log") { DebugLog.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo, opponentCombo) }
                     safely("jump reset") { Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                 }
             }
@@ -518,6 +521,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     private fun gameStart() {
         if (toggled()) {
             Tactics.reset()
+            DebugLog.startGame()
             if (DuckDueller.config?.sendStartMessage == true) {
                 TimeUtils.setTimeout(fun () {
                     ChatUtils.sendAsPlayer("/ac " + (DuckDueller.config?.startMessage ?: "glhf!"))
@@ -538,6 +542,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         if (toggled()) {
             // whatever goes wrong while cleaning up, the requeue below must still happen
             ChatUtils.info("Game over, requeueing...")
+            DebugLog.endGame()?.let { ChatUtils.info("Debug log saved: config/duckdueller-debug/$it") }
             safely("game end") { onGameEnd() }
             safely("reset") { resetVars() }
 

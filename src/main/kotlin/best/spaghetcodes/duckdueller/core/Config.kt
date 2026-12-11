@@ -187,6 +187,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Debug Log",
+        description = "Write a per-tick log of what the bot decided to config/duckdueller-debug/ (the last 8 matches are kept). Send a log to get a problem fixed.",
+        category = "General",
+    )
+    var debugLog = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Adaptive Learning",
         description = "The bot learns from each fight (strafe timing, rod lead) and remembers opponents between games.",
         category = "Combat",
