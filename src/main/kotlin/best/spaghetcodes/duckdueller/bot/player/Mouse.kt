@@ -12,6 +12,8 @@ import net.minecraft.util.MathHelper
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 import net.minecraftforge.fml.common.gameevent.TickEvent
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -61,6 +63,36 @@ object Mouse {
 
     private val stiffness = 9.0f // how hard the aim pulls toward the target (per second)
     private val accelTime = 8.0f // max acceleration as a multiple of max speed (per second)
+
+    // ---- humanization ----
+    // variable acceleration: stiffness, acceleration and top speed drift between random values every few hundred ms
+    private var stiffMul = 1f
+    private var accelMul = 1f
+    private var speedMul = 1f
+    private var stiffMulTarget = 1f
+    private var accelMulTarget = 1f
+    private var speedMulTarget = 1f
+    private var nextRerollNs = 0L
+
+    // overshoot: on a big flick the aim aims slightly past the target, then settles back
+    private var flickActive = false
+    private var flickStartNs = 0L
+    private var overshootReached = false
+    private var overshootYaw = 0f
+    private var overshootPitch = 0f
+    private val flickStartDeg = 6f      // a jump in error bigger than this counts as a flick
+    private val overshootChance = 0.65  // not every flick overshoots
+    private val maxOvershootYaw = 3.5f
+    private val maxOvershootPitch = 1.5f
+
+    // micro-jitter: tiny hand tremor (two mixed sines in the 7-13 Hz range, like physiological tremor)
+    private val tremorFreqA = RandomUtils.randomDoubleInRange(7.5, 10.5)
+    private val tremorFreqB = RandomUtils.randomDoubleInRange(10.5, 13.0)
+    private val tremorPhaseA = RandomUtils.randomDoubleInRange(0.0, 6.28)
+    private val tremorPhaseB = RandomUtils.randomDoubleInRange(0.0, 6.28)
+    private val tremorAmp = RandomUtils.randomDoubleInRange(0.03, 0.07) // degrees
+    private var lastTremorYaw = 0f
+    private var lastTremorPitch = 0f
 
     /**
      * Angular distance in degrees between where we're looking and where the aim wants to be.
@@ -259,29 +291,127 @@ object Mouse {
         if (player == null || DuckDueller.bot?.toggled() != true || !tracking || !hasTarget) {
             yawVel = 0f
             pitchVel = 0f
+            resetOvershoot()
             return
         }
         if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
 
-        val errYaw = MathHelper.wrapAngleTo180_float(targetYaw - player.rotationYaw)
-        val errPitch = targetPitch - player.rotationPitch
+        val humanize = DuckDueller.config?.humanizedAim != false
+        // rod, bow and splash potions need a clean aim, so no overshoot and less tremor there
+        val precise = rodAiming || _usingProjectile || _usingPotion
 
-        val wantYawVel = (errYaw * stiffness).coerceIn(-maxSpeedH, maxSpeedH)
-        val wantPitchVel = (errPitch * stiffness).coerceIn(-maxSpeedV, maxSpeedV)
+        if (humanize) {
+            updateMultipliers(now, dt)
+        } else {
+            stiffMul = 1f; accelMul = 1f; speedMul = 1f
+        }
 
-        yawVel = approach(yawVel, wantYawVel, maxSpeedH * accelTime * dt)
-        pitchVel = approach(pitchVel, wantPitchVel, maxSpeedV * accelTime * dt)
+        var errYaw = MathHelper.wrapAngleTo180_float(targetYaw - player.rotationYaw)
+        var errPitch = targetPitch - player.rotationPitch
+
+        if (humanize && !precise) {
+            updateOvershoot(now, dt, errYaw, errPitch)
+            errYaw += overshootYaw
+            errPitch += overshootPitch
+            if (flickActive && !overshootReached && sqrt(errYaw * errYaw + errPitch * errPitch) < 0.5f) {
+                overshootReached = true // got to the overshot point, now start settling back
+            }
+        } else {
+            resetOvershoot()
+        }
+
+        val speedH = maxSpeedH * speedMul
+        val speedV = maxSpeedV * speedMul
+
+        val wantYawVel = (errYaw * stiffness * stiffMul).coerceIn(-speedH, speedH)
+        val wantPitchVel = (errPitch * stiffness * stiffMul).coerceIn(-speedV, speedV)
+
+        yawVel = approach(yawVel, wantYawVel, speedH * accelTime * accelMul * dt)
+        pitchVel = approach(pitchVel, wantPitchVel, speedV * accelTime * accelMul * dt)
 
         var stepYaw = yawVel * dt
         var stepPitch = pitchVel * dt
 
-        // never step past the target
+        // never step past the (possibly overshot) target
         if (stepYaw * errYaw > 0f && abs(stepYaw) > abs(errYaw)) stepYaw = errYaw
         if (stepPitch * errPitch > 0f && abs(stepPitch) > abs(errPitch)) stepPitch = errPitch
+
+        if (humanize) {
+            // tremor is a position, so apply only how much it changed since last frame (frame-rate independent)
+            val t = now / 1_000_000_000.0
+            val scale = if (precise) 0.4 else 1.0
+            val ty = ((sin(t * 2 * PI * tremorFreqA + tremorPhaseA) * 0.6 +
+                    sin(t * 2 * PI * tremorFreqB + tremorPhaseB) * 0.4) * tremorAmp * scale).toFloat()
+            val tp = ((cos(t * 2 * PI * tremorFreqB * 0.93 + tremorPhaseA) * 0.6 +
+                    sin(t * 2 * PI * tremorFreqA * 1.07 + tremorPhaseB) * 0.4) * tremorAmp * 0.8 * scale).toFloat()
+            stepYaw += ty - lastTremorYaw
+            stepPitch += tp - lastTremorPitch
+            lastTremorYaw = ty
+            lastTremorPitch = tp
+        }
 
         // setAngles is what real mouse movement uses, it keeps the previous rotation in sync so the camera
         // interpolates correctly between ticks. units are mouse counts (0.15 degrees each)
         player.setAngles(stepYaw / 0.15f, -stepPitch / 0.15f)
+    }
+
+    /**
+     * Every 150-650ms pick new random stiffness / acceleration / top-speed multipliers, and ease toward them so the
+     * hand speeds up and slows down unevenly instead of moving with one fixed profile.
+     */
+    private fun updateMultipliers(now: Long, dt: Float) {
+        if (now >= nextRerollNs) {
+            stiffMulTarget = RandomUtils.randomDoubleInRange(0.75, 1.3).toFloat()
+            accelMulTarget = RandomUtils.randomDoubleInRange(0.55, 1.45).toFloat()
+            speedMulTarget = RandomUtils.randomDoubleInRange(0.85, 1.15).toFloat()
+            nextRerollNs = now + RandomUtils.randomIntInRange(150, 650) * 1_000_000L
+        }
+        val k = (dt * 4f).coerceAtMost(1f)
+        stiffMul += (stiffMulTarget - stiffMul) * k
+        accelMul += (accelMulTarget - accelMul) * k
+        speedMul += (speedMulTarget - speedMul) * k
+    }
+
+    /**
+     * When the aim error suddenly gets big (a flick), sometimes aim a little past the target, proportional to how
+     * far the flick is. Once that point is reached (or after 800ms), the overshoot decays back to zero, which reads as
+     * a small correction back onto the target.
+     */
+    private fun updateOvershoot(now: Long, dt: Float, errYaw: Float, errPitch: Float) {
+        val errMag = sqrt(errYaw * errYaw + errPitch * errPitch)
+
+        if (!flickActive && errMag > flickStartDeg) {
+            flickActive = true
+            flickStartNs = now
+            overshootReached = false
+            if (RandomUtils.randomDoubleInRange(0.0, 1.0) < overshootChance) {
+                val f = RandomUtils.randomDoubleInRange(0.04, 0.12).toFloat()
+                overshootYaw = (errYaw * f).coerceIn(-maxOvershootYaw, maxOvershootYaw)
+                overshootPitch = (errPitch * f * 0.6f).coerceIn(-maxOvershootPitch, maxOvershootPitch)
+            } else {
+                overshootYaw = 0f
+                overshootPitch = 0f
+            }
+        }
+
+        if (flickActive) {
+            if (now - flickStartNs > 800_000_000L) overshootReached = true
+            if (overshootReached) {
+                val decay = exp(-dt * 7f)
+                overshootYaw *= decay
+                overshootPitch *= decay
+                if (abs(overshootYaw) < 0.05f && abs(overshootPitch) < 0.05f && errMag < 2f) {
+                    resetOvershoot()
+                }
+            }
+        }
+    }
+
+    private fun resetOvershoot() {
+        flickActive = false
+        overshootReached = false
+        overshootYaw = 0f
+        overshootPitch = 0f
     }
 
     private fun approach(current: Float, target: Float, maxDelta: Float): Float {
