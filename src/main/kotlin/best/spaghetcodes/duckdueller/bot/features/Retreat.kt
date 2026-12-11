@@ -41,7 +41,9 @@ interface Retreat : Rod, Gap {
             Mouse.startTracking()
             Movement.startSprinting()
             Movement.stopBackward()
-            Movement.stopForward() // low on health: hold our ground and swing, don't press into them
+            // low on health: hold our ground and swing, don't press into them. but under a combo standing still keeps
+            // us in it: then keep moving into them so our hit back lands, and strafe out of their aim
+            if (Tactics.underAttack(distance)) Movement.startForward() else Movement.stopForward()
             Combat.startRandomStrafe(150, 380)
             val held = player.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("sword")) {

@@ -153,7 +153,14 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             if (!Tactics.mayPush(distance, combo) && !Mouse.isUsingProjectile()) {
                 Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
                 Mouse.startTracking()
-                Movement.stopForward()
+                Movement.startSprinting()
+                if (Tactics.underAttack(distance) && distance <= Tactics.theirReach()) {
+                    // being comboed in their reach: standing still is how you stay in a combo. keep sprinting into them
+                    // so our hit back lands with knockback, and keep strafing out of their aim
+                    Movement.startForward()
+                } else {
+                    Movement.stopForward()
+                }
                 Movement.stopJumping()
                 Combat.startRandomStrafe(150, 350)
                 val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""

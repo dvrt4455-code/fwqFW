@@ -480,13 +480,17 @@ object Tactics {
         // like a W-tap), and only hold it while they are comboing us and we can't hit back (halves their damage)
         val now = System.currentTimeMillis()
         val afterOurHit = now - lastSwordHit < 70
-        val tanking = beingComboed && me.hurtTime > 0 && distance <= theirReach()
+        // no "tanking" block while being comboed: blocking slows you to a crawl, so the bot just stood in their combo.
+        // the answer to a combo is the timed jump reset, strafing out of their aim and hitting back (or the rod once
+        // knocked out of reach)
+        val tanking = false
         // guarding: standing our ground without an advantage while they swing at us from in reach. a sword block
         // halves melee damage, and since the bot is standing anyway the slow walk while blocking costs little
         val opp = DuckDueller.bot?.opponent()
         val theySwing = opp != null && (opp.isSwingInProgress || OpponentModel.swungRecently(200))
         // with high ping their swing shows up too late to block in time: guard as soon as they are in reach and aimed
-        val guarding = now < passiveContactUntil && distance <= theirReach() && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
+        val guarding = now < passiveContactUntil && !beingComboed && me.hurtTime == 0 &&
+                distance <= theirReach() && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
         val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= theirReach() && (afterOurHit || tanking || guarding)
         Mouse.setBlocking(want)
     }
@@ -1122,6 +1126,9 @@ object Tactics {
         if (distance > 6f) return true
         if (rodAdvantageLive(distance)) return true
         if (bigHpLead() && !underAttack(distance)) return true
+        // low on health: no pressing on just because we hit last, only a rod hit we can use sends us in
+        val me = DuckDueller.mc.thePlayer
+        if (me != null && me.health + me.absorptionAmount <= 8f) return false
         return combo >= 1 && now - lastSwordHit < 700 && lastSwordHit > lastHitTaken
     }
 
