@@ -1,9 +1,11 @@
 package best.spaghetcodes.duckdueller.bot.player
 
+import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
 import best.spaghetcodes.duckdueller.bot.features.LossReview
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
+import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 
@@ -53,6 +55,7 @@ object Combat {
         randomStrafeMax = max
         if (!randomStrafe) {
             randomStrafe = true
+            strafeDir = 0
             randomStrafeFunc()
         }
     }
@@ -60,51 +63,98 @@ object Combat {
     fun stopRandomStrafe() {
         if (randomStrafe) {
             randomStrafe = false
+            strafeDir = 0
             Movement.clearLeftRight()
         }
     }
 
+    // strafe state: which way we are going (-1 = A, 1 = D, 0 = none), until when the current run is held at most,
+    // when we last changed direction, and the distance last tick (to spot them stepping into reach)
+    private var strafeDir = 0
+    private var holdUntil = 0L
+    private var lastFlip = 0L
+    private var prevDist = 99f
+
+    private fun press(dir: Int) {
+        if (dir == strafeDir && (Movement.left() || Movement.right())) return
+        val now = System.currentTimeMillis()
+        if (dir != strafeDir && strafeDir != 0) lastFlip = now
+        strafeDir = dir
+        when (dir) {
+            -1 -> { Movement.stopRight(); Movement.startLeft() }
+            1 -> { Movement.stopLeft(); Movement.startRight() }
+            else -> Movement.clearLeftRight()
+        }
+        holdUntil = now + nextStrafeDelay()
+    }
+
+    /**
+     * Strafing that plays against their aim instead of a timer. Checked every tick:
+     *  - away from their crosshair: we keep going the way their aim is lagging behind, so they have to keep chasing
+     *    us with the mouse (pressing A moves us to THEIR right, since we face them)
+     *  - when their crosshair catches up with us, change direction: they have to turn the other way and re-track
+     *  - counter strafe: change direction the moment they step into sword reach, right before they can swing
+     *  - otherwise a run lasts a random time (learned scale) and then flips; now and then a short pause
+     *  - an edge close by always wins: strafe away from it
+     *  - never while a rod cast or bow shot is being aimed (our sideways motion would move the throw)
+     */
+    /** called every client tick by the bot */
+    fun strafeTick() {
+        if (randomStrafe && DuckDueller.bot?.toggled() == true) randomStrafeFunc()
+    }
+
     private fun randomStrafeFunc() {
-        if (randomStrafe) {
-            // never flip direction while a cast is being aimed or thrown: our own sideways motion changes under the
-            // aim and the hook goes where the aim was a moment ago. check again right after the cast window instead
-            if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
-                TimeUtils.setTimeout(this::randomStrafeFunc, 70)
+        if (!randomStrafe) return
+        if (Mouse.rodAiming || Mouse.isUsingProjectile()) return
+
+        val now = System.currentTimeMillis()
+        val p = DuckDueller.mc.thePlayer
+        val o = DuckDueller.bot?.opponent()
+        val dist = if (p != null && o != null) EntityUtils.getDistanceNoY(p, o) else 99f
+        val wasDist = prevDist
+        prevDist = dist
+
+        val bias = Tactics.edgeBias()
+        if (bias != 0) {
+            press(if (bias > 0) 1 else -1)
+            return
+        }
+
+        val off = Tactics.opponentAimOffset()
+        val sinceFlip = now - lastFlip
+        // the direction that takes us further away from their crosshair
+        val awayDir = if (off == null) 0 else if (off > 0) -1 else 1
+
+        // counter strafe as they step into reach
+        if (wasDist > 3.6f && dist <= 3.6f && dist > 2.0f && strafeDir != 0 && sinceFlip > 250) {
+            press(-strafeDir)
+            return
+        }
+        // their aim has caught up with us: flip, make them turn the other way
+        if (off != null && kotlin.math.abs(off) < 3.0 && strafeDir != 0 && sinceFlip > 180) {
+            press(-strafeDir)
+            return
+        }
+        // not strafing yet: start away from their crosshair (or either way if we can't tell)
+        if (strafeDir == 0 || !(Movement.left() || Movement.right())) {
+            press(if (awayDir != 0) awayDir else if (RandomUtils.randomBool()) -1 else 1)
+            return
+        }
+        // the run has lasted long enough
+        if (now >= holdUntil) {
+            // now and then a short pause, but never while they are in reach and looking at us
+            if (dist > 4.0f && !Tactics.opponentAimedAtUs() && RandomUtils.randomIntInRange(1, 100) <= 8) {
+                Movement.clearLeftRight()
+                strafeDir = 0
+                holdUntil = now + RandomUtils.randomIntInRange(120, 300)
                 return
             }
-            var delay = nextStrafeDelay()
-            val bias = Tactics.edgeBias()
-            val aimed = Tactics.opponentAimedAtUs()
-
-            if (bias != 0) {
-                // close to an edge: strafe away from it
-                if (bias > 0) {
-                    Movement.stopLeft()
-                    Movement.startRight()
-                } else {
-                    Movement.stopRight()
-                    Movement.startLeft()
-                }
-                delay = minOf(delay, 450)
+            // flip, unless going on still takes us away from their aim and they are far off it
+            if (awayDir == strafeDir && off != null && kotlin.math.abs(off) > 12.0) {
+                holdUntil = now + nextStrafeDelay() / 2
             } else {
-                // when they are aiming at us, change direction faster and never stand still
-                if (aimed) delay = (delay * 0.65).toInt().coerceAtLeast(120)
-
-                if (!aimed && RandomUtils.randomIntInRange(1, 100) <= 15) {
-                    // occasional hesitation: stop strafing for a moment, then pick a fresh direction
-                    Movement.clearLeftRight()
-                    delay = RandomUtils.randomIntInRange(150, 400)
-                } else if (!(Movement.left() || Movement.right())) {
-                    if (RandomUtils.randomBool()) {
-                        Movement.startLeft()
-                    } else {
-                        Movement.startRight()
-                    }
-                } else {
-                    Movement.swapLeftRight()
-                }
+                press(-strafeDir)
             }
-            TimeUtils.setTimeout(this::randomStrafeFunc, delay)
         }
     }
 

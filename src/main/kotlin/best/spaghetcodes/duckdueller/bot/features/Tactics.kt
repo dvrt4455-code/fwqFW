@@ -813,6 +813,17 @@ object Tactics {
     /**
      * Is the opponent looking at us right now? Then changing direction quickly matters more.
      */
+    /**
+     * How far their crosshair is off us, in degrees, signed: above 0 means they would have to turn right to look at
+     * us (we are on their right). Null without an opponent.
+     */
+    fun opponentAimOffset(): Double? {
+        val p = DuckDueller.mc.thePlayer ?: return null
+        val o = DuckDueller.bot?.opponent() ?: return null
+        val want = Math.toDegrees(atan2(p.posZ - o.posZ, p.posX - o.posX)) - 90.0
+        return MathHelper.wrapAngleTo180_double(want - o.rotationYaw)
+    }
+
     fun opponentAimedAtUs(): Boolean {
         val p = DuckDueller.mc.thePlayer ?: return false
         val o = DuckDueller.bot?.opponent() ?: return false

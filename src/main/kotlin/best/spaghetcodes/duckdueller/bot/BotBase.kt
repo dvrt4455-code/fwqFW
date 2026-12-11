@@ -317,6 +317,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         if (toggled) {
             Mouse.rodPreAim = false // the rod gate turns it back on each tick while it is rodding
             onTick()
+            safely("strafe") { Combat.strafeTick() }
             // none of the extras may ever take the rest of the tick (requeueing, state handling) down with them
             safely("adaptive") { Adaptive.tick(mc.thePlayer, opponent) }
             Tactics.opponentComboNow = opponentCombo
