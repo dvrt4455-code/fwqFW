@@ -399,8 +399,11 @@ interface Rod {
         // passive spacing: hold 5.5-8.5 blocks and let the rod do the work. walk in only from far away, back off when
         // they are inside 5.5 and not chasing (S is slower than their sprint, so never against a chaser), otherwise
         // stand and strafe against their aim. no W into rod range: our own steps are what used to start fights
-        val holdMin = if (Tactics.inDisadvantage()) 6.5f else 5.5f
-        val holdMax = 8.5f
+        // confident in the rod (it's landing back to back): press in with W while rodding to make our own advantage,
+        // holding just outside their reach instead of 5.5-8.5 away. never on the back foot
+        val pressing = Adaptive.rodConfident() && !Tactics.inDisadvantage()
+        val holdMin = if (Tactics.inDisadvantage()) 6.5f else if (pressing) 4.2f else 5.5f
+        val holdMax = if (pressing) 4.0f else 8.5f
         if (rawDistance > holdMax + 1f) {
             Movement.stopBackward()
             Movement.startForward()

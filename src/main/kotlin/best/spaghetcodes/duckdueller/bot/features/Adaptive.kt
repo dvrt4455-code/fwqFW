@@ -108,6 +108,20 @@ object Adaptive {
      */
     fun backupChance(): Double = if (enabled() && inFight) playBackup[playArm] else 1.0
 
+    // the last few casts this fight: landed or not
+    private val recentCasts = ArrayDeque<Boolean>()
+
+    /**
+     * Confident in the rod right now: it is landing back to back. 3 of the last 4 casts hit, or over the fight at
+     * least half of 5+ casts. Then the bot can press in with W while rodding to make its own advantage.
+     */
+    @Synchronized
+    fun rodConfident(): Boolean {
+        val last4 = recentCasts.toList().takeLast(4)
+        if (last4.size >= 3 && last4.count { it } >= 3) return true
+        return fightCasts >= 5 && fightHits * 2 >= fightCasts
+    }
+
     /** how often our rod has been landing this fight (starts from about 35% until there is data) */
     fun rodHitChance(): Double = (fightHits + 1.4) / (fightCasts + 4.0)
 
@@ -346,6 +360,8 @@ object Adaptive {
                 val reward = if (castHit) 1.0 else 0.0
                 fightCasts++
                 if (castHit) fightHits++
+                recentCasts.addLast(castHit)
+                while (recentCasts.size > 5) recentCasts.removeFirst()
                 record("lN", "lH", leadArm, reward)
                 record("gN", "gS", rangeArm, reward)
                 record("pN", "pS", pressureArm, reward)
@@ -374,6 +390,7 @@ object Adaptive {
         lastLatSign = 0
         flips = 0
         fightCasts = 0
+        recentCasts.clear()
         fightHits = 0
         strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
         styleArm = pick("yN", "yS", styleWindows.size, 0.0)
