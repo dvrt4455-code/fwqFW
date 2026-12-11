@@ -114,18 +114,20 @@ interface Rod {
         // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
         TimeUtils.setTimeout(fun () {
             if (StateManager.state != StateManager.States.PLAYING) return
-            // the gate let go (they walked into sword range): stay on the sword
-            if (Tactics.gateSince == 0L || opponentInMelee()) return
+            // the gate let go (a rod hit landed, a combo started): stay on the sword
+            if (opponentInMelee()) return
             val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
-        }, RandomUtils.randomIntInRange(55, 70))
+        }, RandomUtils.randomIntInRange(85, 100))
     }
 
     private fun opponentInMelee(): Boolean {
         val opp = DuckDueller.bot?.opponent() ?: return false
         val me = mc_.thePlayer ?: return false
         val d = EntityUtils.getDistanceNoY(me, opp)
-        return d <= Tactics.SWORD_RANGE || Tactics.underAttack(d)
+        // fight (don't cast) only when the rod gate has let go, they are comboing us, or they are right on top of us.
+        // being in sword range alone is not a reason: the gate rods there on purpose
+        return Tactics.gateSince == 0L || Tactics.underAttack(d) || d <= Tactics.MIN_CAST_RANGE
     }
 
     /**

@@ -289,14 +289,32 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         registerPacketListener()
         if (toggled) {
             onTick()
-            Adaptive.tick(mc.thePlayer, opponent)
+            // none of the extras may ever take the rest of the tick (requeueing, state handling) down with them
+            safely("adaptive") { Adaptive.tick(mc.thePlayer, opponent) }
             if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && mc.theWorld != null) {
-                Tactics.stepJumpTick() // hop up one block ledges instead of running into them
+                safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
                 opponent?.let {
-                    OpponentModel.tick(mc.thePlayer, it)
-                    Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it))
-                    Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it))
+                    safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
+                    safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
+                    safely("jump reset") { Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                 }
+            }
+
+            // the match is over but the bot still holds an opponent (the end of game message was missed): let go
+            if (StateManager.state != StateManager.States.PLAYING && opponent != null) {
+                staleTicks++
+                if (staleTicks > 40) {
+                    staleTicks = 0
+                    safely("stale reset") {
+                        resetVars()
+                        Movement.clearAll()
+                        Combat.stopRandomStrafe()
+                        Mouse.stopLeftAC()
+                        Mouse.stopTracking()
+                    }
+                }
+            } else {
+                staleTicks = 0
             }
 
             if (StateManager.state != StateManager.States.PLAYING) {
@@ -452,6 +470,24 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Private Methods
      ********/
 
+    private var staleTicks = 0
+    private val errorTimes = HashMap<String, Long>()
+
+    /**
+     * Runs a piece of bot logic and reports (at most every 5 seconds per piece) instead of throwing if it fails
+     */
+    private fun safely(where: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            val now = System.currentTimeMillis()
+            if (now - (errorTimes[where] ?: 0L) > 5000) {
+                errorTimes[where] = now
+                ChatUtils.error("Error in $where: ${e.javaClass.simpleName} ${e.message}")
+            }
+        }
+    }
+
     private fun resetVars() {
         playersSent.clear()
         playersQuit.clear()
@@ -486,8 +522,9 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     private fun gameEnd() {
         if (toggled()) {
-            onGameEnd()
-            resetVars()
+            // whatever goes wrong while cleaning up, the requeue below must still happen
+            safely("game end") { onGameEnd() }
+            safely("reset") { resetVars() }
 
             if (DuckDueller.config?.sendAutoGG == true) {
                 TimeUtils.setTimeout(fun () {
