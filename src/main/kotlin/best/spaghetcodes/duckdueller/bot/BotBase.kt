@@ -331,7 +331,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
                 opponent?.let {
                     safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
-                    safely("exchange tap") { Tactics.exchangeTapTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
+                    safely("exchange tap") { Tactics.exchangeTapTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo) }
                     safely("arrow dodge") { ArrowDodge.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                     safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                     safely("loss review") { LossReview.tick(mc.thePlayer, it) }

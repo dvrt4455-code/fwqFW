@@ -176,7 +176,7 @@ object Tactics {
     fun tapping(): Boolean = tapKind != 0 && System.currentTimeMillis() < tapUntil
     fun sTapping(): Boolean = tapKind == 2 && System.currentTimeMillis() < tapUntil
 
-    fun exchangeTapTick(me: EntityPlayer, distance: Float) {
+    fun exchangeTapTick(me: EntityPlayer, distance: Float, combo: Int) {
         val now = System.currentTimeMillis()
         if (tapKind != 0) {
             if (now < tapUntil) return
@@ -188,7 +188,7 @@ object Tactics {
         }
         if (!inSwordExchange() || lastSwordHit == tappedFor || now - lastSwordHit > 120) return
         // being hit: W stays down (the jump reset needs it), no taps
-        if (beingComboed || me.hurtTime > 0 || now < forceForwardUntil || now - lastTapAt < 450) return
+        if (beingComboed || me.hurtTime > 0 || now < forceForwardUntil || now - lastTapAt < 300) return
         tappedFor = lastSwordHit
         val comingBack = OpponentModel.approachSpeed() > 0.15 && distance < ourReach() + 0.3f
         if (comingBack && Math.random() < 0.6) {
@@ -198,12 +198,27 @@ object Tactics {
             Movement.stopForward()
             Movement.startBackward()
             DebugLog.event("S tap at ${"%.2f".format(distance)}")
-        } else if (Math.random() < 0.6) {
-            // not every hit: a W tap on every single one is the constant sprint resetting that looked wrong
-            lastTapAt = now
-            tapKind = 1
-            tapUntil = now + RandomUtils.randomIntInRange(50, 90)
-            Movement.stopForward()
+        } else {
+            // W tap only where it does something:
+            //  - we are comboing them (our hits in a row, they aren't hitting back): tap every hit. each hit is then
+            //    a fresh sprint hit that throws them out, and the slow-down stops us running into their reach
+            //  - any other hit landed with them right on top of us: a tap keeps us from walking into their swing
+            //  - not when they run (the chase needs full sprint), nor when the hit already threw them far
+            val tooClose = distance < 2.6f
+            val why = when {
+                OpponentModel.fleeing -> null
+                combo >= 1 && distance < 3.3f -> "combo"
+                tooClose -> "close"
+                else -> null
+            }
+            if (why != null) {
+                lastTapAt = now
+                tapKind = 1
+                // a longer let-go the closer they are (more spacing needed), short when it's just the sprint reset
+                tapUntil = now + if (tooClose) RandomUtils.randomIntInRange(80, 110) else RandomUtils.randomIntInRange(50, 75)
+                Movement.stopForward()
+                DebugLog.event("W tap ($why) at ${"%.2f".format(distance)}")
+            }
         }
     }
 
