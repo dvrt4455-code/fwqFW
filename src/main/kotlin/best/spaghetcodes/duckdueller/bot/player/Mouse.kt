@@ -168,12 +168,29 @@ object Mouse {
         return "swing: $why | held=$held | dist=${"%.1f".format(d)}"
     }
 
+    // when the bot last wanted to attack while it was blocking: the block stays down for a moment so the hit can go out
+    @Volatile var attackIntentAt = 0L
+
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked()) {
+        val p = DuckDueller.mc.thePlayer ?: return
+        if (DuckDueller.bot?.toggled() != true || attackBlocked()) return
+        if (p.isUsingItem) {
+            // a real 1.8.9 client never attacks while blocking (it ignores the click while an item is in use), and
+            // anticheats flag an attack sent while blocking. block hit the way a person does: let go of the block now,
+            // and the next click (a tick or two later) is the hit, with the block off
+            if (swordHeld()) {
+                attackIntentAt = System.currentTimeMillis()
+                setBlocking(false)
+                DuckDueller.mc.playerController.onStoppedUsingItem(p)
+            }
+            return
+        }
+        run {
             DuckDueller.mc.thePlayer.swingItem()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
                 DuckDueller.mc.playerController.attackEntity(DuckDueller.mc.thePlayer, DuckDueller.mc.objectMouseOver.entityHit)
+                attackIntentAt = System.currentTimeMillis() // a real hit went out: keep the block off around it
             }
         }
     }

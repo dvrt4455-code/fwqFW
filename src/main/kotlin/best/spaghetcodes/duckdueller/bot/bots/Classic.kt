@@ -67,12 +67,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             return
         }
         Tactics.swordHit()
-        // sprint reset on the hit: a short W-tap makes the next hit knock them back further and keeps the combo going
-        if (distance >= 2.0f && distance < 3.0f && !tapping) {
-            Combat.wTap(70)
-            tapping = true
-            TimeUtils.setTimeout(fun () { tapping = false }, 70)
-        }
+        // no sprint resets (W-taps) after hits: removed on purpose
         if (distance < 3) {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
@@ -81,12 +76,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                     Mouse.rClick(RandomUtils.randomIntInRange(80, 100)) // otherwise just blockhit
                 }
             }
-        } else {
-            Combat.wTap(100)
-            tapping = true
-            TimeUtils.setTimeout(fun () {
-                tapping = false
-            }, 100)
         }
         if (combo >= 3) {
             Movement.clearLeftRight()

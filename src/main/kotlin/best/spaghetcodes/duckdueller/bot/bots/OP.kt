@@ -91,13 +91,8 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             if (n.contains("sword")) {
                 if (distance < 2) {
                     if (DuckDueller.config?.blockHit != true) Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
-                } else {
-                    Combat.wTap(100)
-                    tapping = true
-                    TimeUtils.setTimeout(fun () {
-                        tapping = false
-                    }, 100)
                 }
+                // no sprint resets (W-taps) after hits: removed on purpose
             }
         }
     }
