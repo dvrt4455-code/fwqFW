@@ -408,7 +408,16 @@ object Mouse {
             val opponent = DuckDueller.bot?.opponent()!!
             var rotations = EntityUtils.getRotations(player, opponent, false)
 
-            if ((rodAiming || rodPreAim) && !_runningAway && !_usingPotion) {
+            val bowing = _usingProjectile && !rodAiming && !_usingPotion && !_runningAway &&
+                    player.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true
+            if (bowing) {
+                // bow: aim from the real arrow physics instead of the distance guesses in getRotations
+                rodSmValid = false
+                val bowRotations = solveBowAim(player, opponent)
+                if (bowRotations != null) {
+                    rotations = bowRotations
+                }
+            } else if ((rodAiming || rodPreAim) && !_runningAway && !_usingPotion) {
                 val rodRotations = solveRodAim(player, opponent)
                 if (rodRotations != null) {
                     if (!rodSmValid) {
@@ -425,13 +434,6 @@ object Mouse {
                 }
             } else {
                 rodSmValid = false
-            } else if (_usingProjectile && !_usingPotion && !_runningAway &&
-                player.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
-                // bow: aim from the real arrow physics instead of the distance guesses in getRotations
-                val bowRotations = solveBowAim(player, opponent)
-                if (bowRotations != null) {
-                    rotations = bowRotations
-                }
             }
 
             if (rotations != null) {
