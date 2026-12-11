@@ -12,19 +12,21 @@ interface MovePriority {
             Movement.clearLeftRight()
         } else {
             if (randomStrafe) {
-                Combat.startRandomStrafe(1000, 2000) // (timings now come from Combat's humane strafing)
+                Combat.startRandomStrafe(1000, 2000)
             } else {
+                Combat.stopRandomStrafe()
                 if (movePriority[0] > movePriority[1]) {
-                    Combat.stopRandomStrafe()
                     Movement.stopRight()
                     Movement.startLeft()
                 } else if (movePriority[1] > movePriority[0]) {
-                    Combat.stopRandomStrafe()
                     Movement.stopLeft()
                     Movement.startRight()
                 } else {
-                    // no side preferred: humane side-steps (the original pressed a fresh random key every tick)
-                    Combat.startRandomStrafe(150, 450)
+                    if (RandomUtils.randomBool()) {
+                        Movement.startLeft()
+                    } else {
+                        Movement.startRight()
+                    }
                 }
             }
         }

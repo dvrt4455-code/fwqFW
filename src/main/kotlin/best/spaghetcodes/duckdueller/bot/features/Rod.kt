@@ -21,16 +21,17 @@ interface Rod {
         TimeUtils.setTimeout(fun () {
             Inventory.setInvItem("rod")
             HumanCheck.rodSwitched()
-            // cast once the (eased) aim has arrived, instead of after a fixed delay: at most ~0.25s
+            // cast once the camera has (smoothly) arrived, instead of after a fixed 50-90ms, mid flick.
+            // never before the original's 50ms, never later than ~0.35s
             val t0 = System.currentTimeMillis()
-            waitForRodAim(t0 + 60, t0 + RandomUtils.randomIntInRange(200, 260)) { timedOut ->
+            waitForRodAim(t0 + RandomUtils.randomIntInRange(50, 90), t0 + RandomUtils.randomIntInRange(300, 360)) { timedOut ->
                 HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, timedOut)
                 val r = RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
                     Mouse.rodAiming = false
-                    // ease back down to the body over the next moment too, no flick
+                    // come back down to their body smoothly too (no flick down)
                     Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(250, 350)
                 }, RandomUtils.randomIntInRange(30, 70))
                 TimeUtils.setTimeout(fun () {
@@ -48,11 +49,10 @@ interface Rod {
         }, RandomUtils.randomIntInRange(10, 30))
     }
 
-    /** waits (checking every 10ms, after a short minimum) until the aim is within a few degrees, or the deadline */
+    /** checks every 10ms (after [earliest]) until the aim is within a few degrees, or [deadline] */
     private fun waitForRodAim(earliest: Long, deadline: Long, cast: (Boolean) -> Unit) {
         TimeUtils.setTimeout(fun () {
             val now = System.currentTimeMillis()
-            // (the first 2 ticks the aim error can still be toward the old target, so not before then)
             val arrived = now >= earliest && Mouse.aimError < RandomUtils.randomDoubleInRange(2.0, 3.5).toFloat()
             if (arrived || now >= deadline) {
                 cast(!arrived)

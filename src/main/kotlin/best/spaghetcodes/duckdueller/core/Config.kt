@@ -43,19 +43,19 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Sword Aim Assist",
+        description = "Track the opponent with the camera while fighting with the sword. Off: the bot doesn't move your camera in sword fights (rod and bow aim still work).",
+        category = "General",
+    )
+    var swordTracking = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Show Win/Loss Counter",
         description = "Show this session's and all time wins and losses in the top left corner.",
         category = "General",
     )
     var showStatsHud = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Random Opening Path",
-        description = "Out of spawn, walk mostly straight with random A/D taps (stops before any fighting).",
-        category = "General",
-    )
-    var randomOpeningPath = true
 
     @Property(
         type = PropertyType.SWITCH,

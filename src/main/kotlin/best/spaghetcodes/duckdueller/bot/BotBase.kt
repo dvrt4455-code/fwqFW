@@ -286,15 +286,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         registerPacketListener()
         if (toggled) {
             onTick()
-            // random A/D taps on the way out of spawn (after the bot's own movement, so the tap wins that tick)
-            if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && opponent != null) {
-                Combat.strafeTick()
-                best.spaghetcodes.duckdueller.bot.features.OpeningPath.tick(EntityUtils.getDistanceNoY(mc.thePlayer, opponent))
-                // debug log: once per game tick (the event fires at the start and the end of every tick)
-                if (ev.phase == net.minecraftforge.fml.common.gameevent.TickEvent.Phase.END) {
-                    val rot = HumanCheck.tick(mc.thePlayer)
-                    DebugLog.tick(mc.thePlayer, opponent!!, EntityUtils.getDistanceNoY(mc.thePlayer, opponent), combo, opponentCombo, rot[0], rot[1])
-                }
+            // debug log: once per game tick (the event fires at the start and the end of every tick)
+            if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && opponent != null &&
+                ev.phase == net.minecraftforge.fml.common.gameevent.TickEvent.Phase.END) {
+                val rot = HumanCheck.tick(mc.thePlayer)
+                DebugLog.tick(mc.thePlayer, opponent!!, EntityUtils.getDistanceNoY(mc.thePlayer, opponent), combo, opponentCombo, rot[0], rot[1])
             }
 
             if (StateManager.state != StateManager.States.PLAYING) {
@@ -476,14 +472,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponentTimer = TimeUtils.setInterval(this::bakery, 0, 500)
             }, quickRefresh)
 
-            best.spaghetcodes.duckdueller.bot.features.OpeningPath.start()
             DebugLog.startGame()
             onGameStart()
         }
     }
 
     private fun gameEnd() {
-        best.spaghetcodes.duckdueller.bot.features.OpeningPath.stop()
         if (toggled()) {
             onGameEnd()
             resetVars()
