@@ -19,6 +19,11 @@ object OpponentModel {
     private var radial = 0.0
     private var speed = 0.0
     private var lastLatSign = 0
+    // how many ticks the current sideways run has lasted, and how long their runs usually last (a strafer who holds A
+    // for 8 ticks and then flips is predictable: keep leading while the run is young, stop leading when it is old)
+    private var latRun = 0
+    private var avgHold = 10.0
+    var lateralSpeedNow = 0.0
     private val flips = ArrayDeque<Long>()
     private var stillTicks = 0
 
@@ -62,6 +67,9 @@ object OpponentModel {
         radial = 0.0
         speed = 0.0
         lastLatSign = 0
+        latRun = 0
+        avgHold = 10.0
+        lateralSpeedNow = 0.0
         flips.clear()
         stillTicks = 0
         fleeing = false
@@ -93,6 +101,8 @@ object OpponentModel {
     }
 
     /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */
+    fun lastRodTaken(): Long = rodsTakenAt.lastOrNull() ?: 0L
+
     fun hookJustHit(): Boolean = System.currentTimeMillis() - lastHookNear < 450
 
     /** true once this opponent has landed a couple of rod hits on us, in this fight or earlier ones this session */
@@ -167,7 +177,13 @@ object OpponentModel {
         val lat = (mx * uz - mz * ux) / dist
         val sign = if (lat > 0.03) 1 else if (lat < -0.03) -1 else 0
         if (sign != 0) {
-            if (lastLatSign != 0 && sign != lastLatSign) flips.addLast(now)
+            if (lastLatSign != 0 && sign != lastLatSign) {
+                flips.addLast(now)
+                if (latRun >= 2) avgHold = (avgHold * 0.7 + latRun * 0.3).coerceIn(4.0, 30.0)
+                latRun = 0
+            } else {
+                latRun++
+            }
             lastLatSign = sign
         }
         while (flips.isNotEmpty() && now - flips.first() > 2000) flips.removeFirst()
@@ -189,14 +205,24 @@ object OpponentModel {
      * how often they change direction: a player who flips A/D every half second is probably about to reverse, so
      * leading him by the full flight time throws the hook into empty space behind him.
      */
-    fun leadVelocity(): DoubleArray? {
+    fun runInfo(): String = "run=$latRun/${"%.0f".format(avgHold)} lat=${"%.2f".format(lateralSpeedNow)}"
+
+    fun leadVelocity(horizon: Double = 7.0): DoubleArray? {
         if (samples < 4) return null
         // split into the part along the line to us and the sideways part
         val rad = smoothVx * lastUx + smoothVz * lastUz
         val lx = smoothVx - rad * lastUx
         val lz = smoothVz - rad * lastUz
-        var lateral = 1.0 - (strafeRate / 5.0).coerceAtMost(0.6)
-        if (standing) lateral = 1.0
+        lateralSpeedNow = sqrt(lx * lx + lz * lz)
+        // sideways lead from the run model: they keep going for the rest of an average run, and after that they are
+        // about as likely to be coming back as going on, so that part counts half and backwards
+        var lateral = 1.0
+        if (!standing && strafeRate >= 1.0) {
+            val rem = (avgHold - latRun).coerceAtLeast(0.0)
+            val h = horizon.coerceAtLeast(1.0)
+            val net = if (h <= rem) h else rem - 0.5 * (h - rem)
+            lateral = (net / h).coerceIn(-0.3, 1.0)
+        }
         // a bigger adaptive scale is applied by the caller on top of this
         return doubleArrayOf(rad * lastUx + lx * lateral, rad * lastUz + lz * lateral)
     }

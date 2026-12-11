@@ -295,6 +295,9 @@ object Tactics {
         Mouse.setBlocking(false)
         gateChangedAt = 0L
         gateOffSince = 0L
+        fightUntil = 0L
+        missStreak = 0
+        lastMissAt = 0L
         inMelee = false
         lastRodMiss = 0L
         meleeLockUntil = 0L
@@ -308,9 +311,21 @@ object Tactics {
 
     @Volatile var lastRodMiss = 0L
 
+    @Volatile var fightUntil = 0L
+    private var missStreak = 0
+    private var lastMissAt = 0L
+
     fun rodMissed() {
+        val now = System.currentTimeMillis()
+        missStreak = if (now - lastMissAt < 5000) missStreak + 1 else 1
+        lastMissAt = now
+        // the rod keeps missing: stop wasting time on it and fight with the sword while they are close
+        if (missStreak >= 2) {
+            fightUntil = now + 2500
+            DebugLog.event("rod missed $missStreak in a row, fighting for 2.5s")
+        }
         DebugLog.event("rod MISSED")
-        lastRodMiss = System.currentTimeMillis()
+        lastRodMiss = now
     }
 
     fun missRecently(): Boolean = System.currentTimeMillis() - lastRodMiss < 1100
@@ -318,6 +333,8 @@ object Tactics {
     fun rodHit(distance: Float = 0f) {
         val now = System.currentTimeMillis()
         lastRodMiss = 0L
+        missStreak = 0
+        fightUntil = 0L
         lastRodHit = now
         if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
         DebugLog.event("ROD HIT at ${"%.2f".format(distance)}")
@@ -359,7 +376,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < 8f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
         var on = raw
         if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
@@ -419,7 +436,11 @@ object Tactics {
         val opp = DuckDueller.bot?.opponent()
         var s = 0
         val sinceHit = now - lastCloseRodHit
-        if (lastCloseRodHit > 0) {
+        // if they rodded us after our hit, whatever that hit gave us is gone, and they have the better of it now
+        val takenAt = OpponentModel.lastRodTaken()
+        val rodded = takenAt > lastCloseRodHit && now - takenAt < 1800
+        if (rodded) s -= 2
+        else if (lastCloseRodHit > 0) {
             if (sinceHit < 700) s += 2 else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) s += 1
         }
         if (opp != null && opp.hurtTime > 0) s += 1
@@ -450,6 +471,7 @@ object Tactics {
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
         updateMelee(distance)
         if (inMelee) return off("melee range, swinging")
+        if (now < fightUntil && distance < 8f) return off("rod keeps missing, fighting")
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
         // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again

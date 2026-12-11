@@ -480,7 +480,8 @@ object Mouse {
         val sz = player.posZ + selfVelZ.coerceIn(-0.3, 0.3) * selfAhead - sin(yawRad) * 0.16
 
         // target velocity per tick, clamped so a single odd frame can't throw the aim off
-        val model = OpponentModel.leadVelocity()
+        val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) * Adaptive.rodLeadScale() + 2.0 * Adaptive.rodLeadScale()
+        val model = OpponentModel.leadVelocity(horizon)
         val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
         val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
         val aimY = target.posY + target.height * 0.5

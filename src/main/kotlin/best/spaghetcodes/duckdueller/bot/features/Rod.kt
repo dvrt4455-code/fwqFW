@@ -71,7 +71,7 @@ interface Rod {
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
-                        DebugLog.event("CAST #$seq sent")
+                        DebugLog.event("CAST #$seq sent aimErr=${"%.1f".format(Mouse.aimError())} flight=${"%.1f".format(Mouse.rodFlightTicks)} ${OpponentModel.runInfo()}")
                         Mouse.useItemOnce()
 
                         val castAt = System.currentTimeMillis()
