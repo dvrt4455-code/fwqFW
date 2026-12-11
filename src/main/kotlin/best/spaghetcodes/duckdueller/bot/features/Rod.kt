@@ -122,7 +122,7 @@ interface Rod {
                         // the hook needs a few ticks to be thrown, and a use click is only sent on the next tick: don't drop it before
                         val earliest = castAt + 140
                         // the hook has to live on the server until it has landed: see Tactics.hookHoldMs
-                        val deadline = maxOf(castAt + maxOf(r + 20, Tactics.hookHoldMs()), earliest)
+                        val deadline = maxOf(castAt + maxOf((r + 20).toLong(), Tactics.hookHoldMs()), earliest)
 
                         // wait for the hook to connect or miss, then pull back
                         switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE, 0.0, 0.0, 0.0, 0.0)) { closest ->
