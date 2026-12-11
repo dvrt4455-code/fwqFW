@@ -71,7 +71,8 @@ interface Rod {
 
                         // fast mode drops the hook by flicking to another hotbar slot and back (no reel click, no
                         // durability loss, and no extra 200 ms click delay), so it can go as soon as the hook is done
-                        val earliest = castAt + 50
+                        // the hook needs a few ticks to be thrown, and a use click is only sent on the next tick: don't drop it before
+                        val earliest = castAt + 170
                         val deadline = maxOf(castAt + maxOf(r + 20, flightMs + 55), earliest)
 
                         // wait for the hook to connect or miss, then pull back
@@ -169,7 +170,7 @@ interface Rod {
         // a sprinting opponent closes a block in the time a cast takes, so judge by where he will be in a moment
         val distance = OpponentModel.effectiveDistance(rawDistance)
         val hasRod = Inventory.countHotbar("rod") > 0
-        Tactics.beingComboed = opponentCombo >= 1
+        Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
         if (Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
@@ -219,7 +220,7 @@ interface Rod {
             // fast rod mode keeps the rod in hand, so go back to the sword once the rod phase is over
             val held = player.heldItem
             if (held != null && held.unlocalizedName.lowercase().contains("rod") && !Mouse.isUsingProjectile() &&
-                !Mouse.rClickDown && System.currentTimeMillis() - Adaptive.lastRodCast > 150) {
+                !Mouse.rClickDown && System.currentTimeMillis() - Adaptive.lastRodCast > 450 && player.fishEntity == null) {
                 Inventory.setInvItem("sword")
                 Mouse.startLeftAC()
             }
@@ -262,7 +263,7 @@ interface Rod {
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && distance > Tactics.SWORD_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && distance > Tactics.MIN_CAST_RANGE + 0.2f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

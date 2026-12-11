@@ -34,6 +34,9 @@ object Tactics {
     // measured on the predicted distance a few ticks ahead, so a sprinting opponent counts as in range before he is
     const val SWORD_RANGE = 4.0f
 
+    // closer than this a cast makes no sense
+    const val MIN_CAST_RANGE = 1.8f
+
     // with the sword out the bot keeps swinging up to this far, even a bit out of reach (the swing costs nothing and
     // the hit lands as soon as they step in)
     const val SWING_RANGE = 4.3f
@@ -68,7 +71,7 @@ object Tactics {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
             } else if (distance <= SWORD_RANGE && now - lastBackup > 1500) {
                 // decide once per entry into melee, most of the time it backs up, sometimes it just trades
-                if (Math.random() < Adaptive.backupChance()) {
+                if (Math.random() < Adaptive.backupChance() * 0.5) {
                     lastBackup = now
                     backupUntil = now + 450 + (Math.random() * 350).toLong()
                     on = true
@@ -280,6 +283,7 @@ object Tactics {
         disengageEnded = false
         beingComboed = false
         Mouse.setBlocking(false)
+        gateChangedAt = 0L
         meleeLockUntil = 0L
         jrArm = -1
         jrPrevHurt = 0
@@ -323,8 +327,22 @@ object Tactics {
      * where the rod hits, strafes and rods. It lets go once a rod hit lands, when a sword combo is going, when the
      * opponent is the one comboing us, and it gives up for a while if the rod just isn't connecting.
      */
+    private var gateChangedAt = 0L
+
     fun gateActive(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
-        val on = computeGate(distance, combo, opponentCombo, hasRod)
+        val now = System.currentTimeMillis()
+        val raw = computeGate(distance, combo, opponentCombo, hasRod)
+        // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
+        // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
+        // (they are comboing us, we are comboing them, no rod) take effect right away.
+        val forced = !hasRod || now < meleeLockUntil || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f)
+        var on = raw
+        if (raw != wasGate && !forced && now - gateChangedAt < 350) {
+            on = wasGate
+            if (on && gateSince == 0L) gateSince = now
+            if (!on) gateSince = 0L
+        }
+        if (on != wasGate) gateChangedAt = now
         if (wasGate && !on) gateReleased = true
         wasGate = on
         return on
@@ -347,19 +365,19 @@ object Tactics {
             gateSince = 0L
             return false
         }
-        // clear sword range: just fight
-        if (distance <= SWORD_RANGE) {
+        // right on top of them the rod can't be aimed, and the hook needs room: just fight
+        if (distance <= MIN_CAST_RANGE) {
             gateSince = 0L
             return false
         }
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
-        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L) || (combo >= 2 && distance < 4.5f)) {
+        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L) || (combo >= 2 && distance < 6f)) {
             gateSince = 0L
             return false
         }
         // they are on top of us comboing, hit back instead of backing off
-        if (opponentCombo >= 1 && distance < 5.5f) {
+        if (opponentCombo >= 2 && distance < 5.5f) {
             gateSince = 0L
             return false
         }

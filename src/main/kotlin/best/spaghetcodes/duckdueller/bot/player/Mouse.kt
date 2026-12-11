@@ -73,7 +73,7 @@ object Mouse {
     private var smPitch = 0f
     private var smValid = false
 
-    private val stiffness = 14.0f // how hard the aim pulls toward the target (per second)
+    private val stiffness = 20.0f // how hard the aim pulls toward the target (per second)
     private val accelTime = 12.0f // max acceleration as a multiple of max speed (per second)
     private val speedBoost = 2.4f // multiplier on the configured look speeds
     private val rodSpeedBoost = 4.0f // rod aiming has to be quick
@@ -317,7 +317,7 @@ object Mouse {
 
                 // slow, low-amplitude drift in the aim point so tracking wanders around the target
                 // instead of locking on perfectly. kept tiny while aiming a projectile.
-                val driftScale = if (rodAiming || _usingProjectile) 0.3f else 1.0f
+                val driftScale = if (rodAiming || _usingProjectile) 0.08f else 0.7f
                 val t = System.currentTimeMillis() / 1000.0
                 val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8 + sin(t * 3.1 + aimPhase * 2) * 0.25).toFloat() * driftScale
                 val driftPitch = (cos(t * 1.3 + aimPhase) * 0.45).toFloat() * driftScale
@@ -399,7 +399,7 @@ object Mouse {
             smPitch = player.rotationPitch
             smValid = true
         }
-        val tau = if (rodAiming) 0.022f else 0.05f
+        val tau = if (rodAiming) 0.012f else 0.028f
         val a = 1f - exp(-dt / tau)
         smYaw += MathHelper.wrapAngleTo180_float(goalYaw - smYaw) * a
         smPitch += (goalPitch - smPitch) * a
