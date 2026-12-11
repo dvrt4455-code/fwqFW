@@ -135,7 +135,11 @@ object Mouse {
      * drawn bow longer costs nothing. [onRelease] runs right after the arrow is released.
      */
     fun bowShot(minHoldMs: Int, maxExtraMs: Int = 250, onRelease: () -> Unit) {
-        if (DuckDueller.bot?.toggled() != true || rClickDown) return
+        if (DuckDueller.bot?.toggled() != true) return
+        if (rClickDown) { // already holding right click: skip the shot but still finish, so the bot isn't stuck
+            TimeUtils.setTimeout(onRelease, minHoldMs)
+            return
+        }
         rClickDown()
         val start = System.currentTimeMillis()
         bowReleaseAtMs = start + minHoldMs
