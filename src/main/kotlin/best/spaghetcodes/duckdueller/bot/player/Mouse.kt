@@ -149,6 +149,25 @@ object Mouse {
         }
     }
 
+    /**
+     * One single use click with the held item, sent straight to the game instead of holding the right click key.
+     * A held key is repeated by the game after a few ticks, and a repeat while the hook is out reels it in (which is
+     * what costs rod durability). This can't repeat.
+     */
+    fun useItemOnce() {
+        if (DuckDueller.bot?.toggled() != true) return
+        lastRClickAt = System.currentTimeMillis()
+        DuckDueller.mc.addScheduledTask {
+            val p = DuckDueller.mc.thePlayer
+            val w = DuckDueller.mc.theWorld
+            val stack = p?.heldItem
+            if (p != null && w != null && stack != null) {
+                DuckDueller.mc.playerController.sendUseItem(p, w, stack)
+                p.swingItem()
+            }
+        }
+    }
+
     fun rClick(duration: Int) {
         if (DuckDueller.bot?.toggled() == true) {
             if (!rClickDown) {

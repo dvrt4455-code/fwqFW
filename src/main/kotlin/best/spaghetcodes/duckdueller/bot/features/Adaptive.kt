@@ -274,6 +274,8 @@ object Adaptive {
             val fresh = opponent.hurtTime > prevHurt && opponent.hurtTime >= 8
             val swordRecent = System.currentTimeMillis() - Tactics.lastSwordHit < 350
             if (fresh && castTicks > 1 && hookNearAt >= 0 && castTicks - hookNearAt <= 7 && !swordRecent) castHit = true
+            // out of sword reach a hurt flash right after a cast can only be the hook, even if the hook position was missed
+            if (fresh && castTicks > 1 && !swordRecent && d > 4.2) castHit = true
             prevHurt = opponent.hurtTime
             if (castHit) {
                 if (!hookConnected) Tactics.rodHit(d.toFloat()) // tells the rod hit gate and the passive cycle

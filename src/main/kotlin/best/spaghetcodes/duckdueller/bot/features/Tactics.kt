@@ -347,7 +347,7 @@ object Tactics {
         // (they are comboing us, we are comboing them, no rod) take effect right away.
         val forced = !hasRod || now < meleeLockUntil || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f)
         var on = raw
-        if (raw != wasGate && !forced && now - gateChangedAt < 350) {
+        if (raw != wasGate && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L

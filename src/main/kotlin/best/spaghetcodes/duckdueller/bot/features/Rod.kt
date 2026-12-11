@@ -47,16 +47,22 @@ interface Rod {
             val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(15, 30)
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
-                waitForRodAim(seq, System.currentTimeMillis() + 220) {
+                waitForRodAim(seq, System.currentTimeMillis() + 140) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
                         if (opponentInMelee()) {
                             abortRod()
                             return@whenClickReady
                         }
+                        // a hook that is still out would be reeled in by this click (and cost durability), not cast
+                        if (mc_.thePlayer?.fishEntity != null) {
+                            flickRod(seq)
+                            TimeUtils.setTimeout(fun () { if (seq == Adaptive.rodSeq) { Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false } }, 150)
+                            return@whenClickReady
+                        }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
-                        Mouse.rClick(r)
+                        Mouse.useItemOnce()
 
                         val castAt = System.currentTimeMillis()
                         val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
@@ -226,7 +232,7 @@ interface Rod {
             // fast rod mode keeps the rod in hand, so go back to the sword once the rod phase is over
             val held = player.heldItem
             if (held != null && held.unlocalizedName.lowercase().contains("rod") && !Mouse.isUsingProjectile() &&
-                !Mouse.rClickDown && System.currentTimeMillis() - Adaptive.lastRodCast > 450 && player.fishEntity == null) {
+                !Mouse.rClickDown && System.currentTimeMillis() - Adaptive.lastRodCast > 120) {
                 Inventory.setInvItem("sword")
                 Mouse.startLeftAC()
             }
