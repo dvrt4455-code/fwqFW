@@ -238,6 +238,9 @@ object Tactics {
         // only while we are actually swinging: between casts the bot rests on the sword at rod range, and backing
         // off there is fine. the reach is capped at real melee range so a big learned lag reach doesn't stretch it
         if (!Mouse.leftACOn()) return false
+        // only a fight we are winning (our rod opened it, or a big health lead) is fought forward; without an
+        // advantage the bot backs away instead
+        if (!openedWithRod && !rodAdvantageLive(4f) && !bigHpLead()) return false
         return EntityUtils.getDistanceNoY(me, opp) <= minOf(theirReach(), 4.3f) + 0.3f
     }
 
@@ -312,6 +315,8 @@ object Tactics {
      * distance first (or let the sword-first check handle them).
      */
     fun safeToCast(me: EntityPlayer, rawDistance: Float): Boolean {
+        // rod spam: anywhere outside their reach the cast is worth it (we defend if they get in anyway)
+        if (rawDistance > theirReach() + 0.8f) return true
         val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val approach = maxOf(OpponentModel.approachSpeed(), 0.0)
         // already coming: their real speed. not coming: they'd have to react (~4 ticks) and then sprint at us
@@ -1252,7 +1257,7 @@ object Tactics {
         var on = raw
         // a decision sticks only for a moment (just enough to stop flickering): slow switching is what let players
         // walk into us while we were still "rodding"
-        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 0 else 150)) {
+        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 0 else 60)) {
             on = wasGate
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L
@@ -1431,7 +1436,7 @@ object Tactics {
      * needs its flight plus a server tick or two (the hook spawns on the tick after the click, the hit is checked on
      * the hook's tick). Switching after flight + 55ms killed most hooks right as they arrived (9% rod hit rate).
      */
-    fun hookHoldMs(): Long = (Adaptive.lastCastFlightMs + 170L).coerceIn(260L, 1700L)
+    fun hookHoldMs(): Long = (Adaptive.lastCastFlightMs + 100L).coerceIn(200L, 1600L)
 
     /** a cast of ours may still be flying on the server: switching off the rod now would delete it */
     fun hookProtected(): Boolean {

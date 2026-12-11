@@ -176,7 +176,8 @@ object Mouse {
     }
 
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked() && Tactics.attackAllowed() &&
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && DuckDueller.config?.autoClick != false &&
+            (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked() && Tactics.attackAllowed() &&
             // no swing in the first 3 ticks of a knockback: the attack slows our own movement, and doing that on the
             // knockback tick is what the server lagged us back for (5 of 7 lag backs, all right after being hit)
             DuckDueller.mc.thePlayer.hurtTime < 8) {
@@ -736,7 +737,7 @@ object Mouse {
         for (i in 0 until 4) {
             val leadT = flight + launchTicks + 1.0 + netTicks // + the hook moves first on the server tick after it spawns
             // their body centre where they will be: follows a jump up and back down to the ground
-            val aimY = (if (target is EntityPlayer) OpponentModel.predictY(target, leadT) else target.posY) + target.height * 0.5 + Tactics.vertBias
+            val aimY = (if (target is EntityPlayer) OpponentModel.predictY(target, leadT) else target.posY) + target.height * 0.5
             val bx = target.posX - sx
             val bz = target.posZ - sz
             val bd = sqrt(bx * bx + bz * bz).coerceAtLeast(0.5)
@@ -766,12 +767,6 @@ object Mouse {
             }
 
             // corrections learned from this game's misses: lead (along their strafe), side (our right), length
-            if (lat > 0.05) {
-                px += vlx / lat * Tactics.leadBias
-                pz += vlz / lat * Tactics.leadBias
-            }
-            px += -uz * Tactics.sideBias + ux * Tactics.radBias
-            pz += ux * Tactics.sideBias + uz * Tactics.radBias
 
             val dx = px - sx
             val dz = pz - sz

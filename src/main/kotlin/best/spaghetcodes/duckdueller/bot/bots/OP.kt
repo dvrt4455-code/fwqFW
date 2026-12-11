@@ -154,43 +154,27 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             // passive: no pressing in without an advantage. contact without one is answered standing still,
             // strafing against their aim and swinging as they step into reach
             if (!Tactics.mayPush(distance, combo) && !Mouse.isUsingProjectile()) {
+                // PASSIVE: no advantage yet (no rod hit, no big health lead). never walk into them: rod whenever the rod
+                // can go, back away toward rod range, strafe, and only swing to defend when they are in our reach
                 Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
                 Mouse.startTracking()
-                Movement.startSprinting()
-                // rod first: no rod advantage yet, they aren't hitting us or running us down, and they are outside
-                // our sword reach (so we aren't trading): don't stand in their reach waiting, step back out to rod
-                // distance and let the rod start it
-                if (!Tactics.rodAdvantageLive(distance) && Inventory.countHotbar("rod") > 0 && !Tactics.underAttack(distance) &&
-                    !best.spaghetcodes.duckdueller.bot.features.OpponentModel.outpacesBackpedal() && distance > Tactics.ourReach()) {
-                    Movement.stopForward()
-                    Mouse.stopLeftAC()
-                    Movement.startBackward()
-                    Combat.startRandomStrafe(200, 450)
-                    return
-                }
-                Movement.stopBackward()
-                if (Tactics.inSwordExchange() || (Tactics.underAttack(distance) && distance <= Tactics.theirReach())) {
-                    // being comboed in their reach: standing still is how you stay in a combo. keep sprinting into them
-                    // so our hit back lands with knockback, and keep strafing out of their aim
-                    Movement.startForward()
-                } else {
-                    Movement.stopForward()
-                }
                 Movement.stopJumping()
-                Combat.startRandomStrafe(150, 350)
+                Movement.stopForward()
                 val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
-                if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
-                // no rod advantage: only swing back when they are really in our reach, never start swinging early
-                // rod first, even up close: no rod hit yet and they aren't hitting us -> rod them from here (a close
-                // rod is easy to land), then the sword. being hit: swing back, a little beyond our usual reach (their
-                // hits land from further on this server, so do ours)
-                val hitBack = Tactics.underAttack(distance) || System.currentTimeMillis() - Tactics.lastHitTaken < 1500
                 if (Tactics.closeRodReady(mc.thePlayer, distance)) {
                     Mouse.stopLeftAC()
                     DebugLog.event("close rod at ${"%.2f".format(distance)}: no rod hit yet")
                     useRod()
+                    if (distance < Tactics.theirReach() + 2.0f) Movement.startBackward()
+                    Combat.startRandomStrafe(150, 350)
                     return
                 }
+                // back away to rod range. S is slower than their sprint, but every step plus every rod buys space,
+                // and standing in their reach without an advantage is the worst option
+                if (distance < Tactics.theirReach() + 2.0f) Movement.startBackward() else Movement.stopBackward()
+                Combat.startRandomStrafe(150, 350)
+                if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
+                val hitBack = Tactics.underAttack(distance) || System.currentTimeMillis() - Tactics.lastHitTaken < 1500
                 val swingRange = if (hitBack) Tactics.ourReach() + 0.6f else Tactics.ourReach()
                 if (distance <= swingRange && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
                 return

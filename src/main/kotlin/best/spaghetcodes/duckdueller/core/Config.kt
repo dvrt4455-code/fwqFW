@@ -164,6 +164,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     var jumpReset = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Auto Click",
+        description = "The bot swings the sword by itself. Also toggled in game with the Toggle Auto Click key (default: ').",
+        category = "Combat",
+    )
+    var autoClick = true
+
+    @Property(
         type = PropertyType.NUMBER,
         name = "Max Look Distance",
         description = "How close the opponent has to be before the bot starts tracking them",

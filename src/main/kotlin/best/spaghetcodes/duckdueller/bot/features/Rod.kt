@@ -62,7 +62,7 @@ interface Rod {
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
                 // the aim is usually already there (pre-aimed while rodding), so this rarely waits
-                val aimWait = if (System.currentTimeMillis() < Tactics.fastCastUntil) 40L else 110L
+                val aimWait = if (System.currentTimeMillis() < Tactics.fastCastUntil) 30L else 60L
                 waitForRodAim(seq, System.currentTimeMillis() + aimWait) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
@@ -194,7 +194,8 @@ interface Rod {
         }
         val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
         // already holding a freshly selected rod (after enough time on the sword): fine. otherwise wait on the sword
-        return if (held.contains("rod")) Inventory.lastSelectedRodAt - left >= 150 else now - left >= 140
+        // 100ms (two server ticks) on the sword is enough for the server to have dropped the old hook
+        return if (held.contains("rod")) Inventory.lastSelectedRodAt - left >= 100 else now - left >= 100
     }
 
     private fun castIsSafe(): Boolean {
@@ -203,7 +204,7 @@ interface Rod {
         val left = Inventory.lastLeftRodAt
         if (left <= Adaptive.lastRodCast) return false
         val heldOff = (if (Inventory.lastSelectedRodAt > left) Inventory.lastSelectedRodAt else now) - left
-        return heldOff >= 150
+        return heldOff >= 100
     }
 
     private fun flickRod(seq: Int) {
@@ -470,9 +471,13 @@ interface Rod {
                     // strafe away from their aim and swing the moment they step into reach (hit select)
                     Movement.stopForward()
                     Combat.startRandomStrafe(150, 350)
-                } else {
+                } else if (Tactics.rodAdvantageLive(rawDistance)) {
                     Combat.stopRandomStrafe()
                     Movement.startForward()
+                } else {
+                    // no advantage: never run into them, strafe off their line and swing as they arrive
+                    Movement.stopForward()
+                    Combat.startRandomStrafe(150, 350)
                 }
                 if (rawDistance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
                 return true
@@ -496,7 +501,7 @@ interface Rod {
             Movement.stopBackward()
             Movement.startForward()
             Combat.startRandomStrafe(300, 800)
-        } else if (rawDistance < holdMin && !chased) {
+        } else if (rawDistance < holdMin) { // back away even from a chaser: passive until the rod lands
             Movement.stopForward()
             Movement.startBackward()
             Combat.startRandomStrafe(200, 500)
@@ -606,9 +611,8 @@ interface Rod {
         // against a strafer: if most of the ways he could move right now dodge this throw, hold it a moment (up to
         // 150ms past the plan) for a better one: right after he turns his next few ticks are easy to call
         val odds = OpponentModel.strafeHitOdds
-        if (err < aimTolerance() && odds >= 0.0 && odds < Tactics.castOddsNeeded() && now < deadline + 150) {
-            TimeUtils.setTimeout(fun () { waitForRodAim(seq, deadline, cast) }, 8)
-        } else if (err < aimTolerance()) {
+        // (no more waiting for a "better moment" against strafers: it slowed the rod down too much)
+        if (err < aimTolerance()) {
             cast()
         } else if (now >= deadline) {
             // the aim hasn't arrived. close enough: throw. far off (about 1 in 7 throws went out 6+ degrees off): give it
