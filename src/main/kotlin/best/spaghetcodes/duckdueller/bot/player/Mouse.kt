@@ -1,0 +1,385 @@
+package best.spaghetcodes.duckdueller.bot.player
+
+import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.utils.EntityUtils
+import best.spaghetcodes.duckdueller.utils.RandomUtils
+import best.spaghetcodes.duckdueller.utils.TimeUtils
+import net.minecraft.client.settings.KeyBinding
+import net.minecraft.entity.Entity
+import net.minecraft.entity.player.EntityPlayer
+import net.minecraft.util.MathHelper
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
+import net.minecraftforge.fml.common.gameevent.TickEvent
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+object Mouse {
+
+    private var leftAC = false
+    var rClickDown = false
+
+    private var tracking = false
+
+    private var _usingProjectile = false
+    private var _usingPotion = false
+    private var _runningAway = false
+
+    private var leftClickDur = 0
+
+    private var lastLeftClick = 0L
+
+    private var runningRotations: FloatArray? = null
+
+    private var splashAim = 0.0
+
+    // per-session phase so the aim drift isn't identical every run
+    private val aimPhase = RandomUtils.randomDoubleInRange(0.0, 6.28)
+
+    // set by Rod.useRod while a cast is being aimed, switches to the rod-specific aim solver
+    @Volatile
+    var rodAiming = false
+
+    // flight time in ticks of the most recent rod aim solution, or -1 if there wasn't one
+    @Volatile
+    var rodFlightTicks = -1.0
+
+    // aim target is computed every game tick, then followed smoothly every rendered frame
+    @Volatile private var hasTarget = false
+    @Volatile private var targetYaw = 0f
+    @Volatile private var targetPitch = 0f
+    private var maxSpeedH = 200f // degrees per second
+    private var maxSpeedV = 100f
+    private var yawVel = 0f
+    private var pitchVel = 0f
+    private var noiseYaw = 0f
+    private var noisePitch = 0f
+    private var lastFrameNs = 0L
+
+    private val stiffness = 9.0f // how hard the aim pulls toward the target (per second)
+    private val accelTime = 8.0f // max acceleration as a multiple of max speed (per second)
+
+    /**
+     * Angular distance in degrees between where we're looking and where the aim wants to be.
+     */
+    fun aimError(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 999f
+        if (!hasTarget) return 999f
+        val ey = MathHelper.wrapAngleTo180_float(targetYaw - p.rotationYaw)
+        val ep = targetPitch - p.rotationPitch
+        return MathHelper.sqrt_float(ey * ey + ep * ep)
+    }
+
+    fun leftClick() {
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem) {
+            DuckDueller.mc.thePlayer.swingItem()
+            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
+            if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
+                DuckDueller.mc.playerController.attackEntity(DuckDueller.mc.thePlayer, DuckDueller.mc.objectMouseOver.entityHit)
+            }
+        }
+    }
+
+    fun rClick(duration: Int) {
+        if (DuckDueller.bot?.toggled() == true) {
+            if (!rClickDown) {
+                rClickDown()
+                TimeUtils.setTimeout(this::rClickUp, duration)
+            }
+        }
+    }
+
+    fun startLeftAC() {
+        if (DuckDueller.bot?.toggled() == true) {
+            leftAC = true
+        }
+    }
+
+    fun stopLeftAC() {
+        // no need to check for toggled state here
+        leftAC = false
+    }
+
+    fun startTracking() {
+        tracking = true
+    }
+
+    fun stopTracking() {
+        tracking = false
+    }
+
+    fun setUsingProjectile(proj: Boolean) {
+        _usingProjectile = proj
+    }
+
+    fun isUsingProjectile(): Boolean {
+        return _usingProjectile
+    }
+
+    fun setUsingPotion(potion: Boolean) {
+        _usingPotion = potion
+        if (!_usingPotion) {
+            splashAim = 0.0
+        }
+    }
+
+    fun isUsingPotion(): Boolean {
+        return _usingPotion
+    }
+
+    fun setRunningAway(runningAway: Boolean) {
+        _runningAway = runningAway
+        runningRotations = null // make sure to clear this, otherwise running away gets buggy asf
+    }
+
+    fun isRunningAway(): Boolean {
+        return _runningAway
+    }
+
+    private fun leftACFunc() {
+        if (DuckDueller.bot?.toggled() == true && leftAC) {
+            if (!DuckDueller.mc.thePlayer.isUsingItem) {
+                val minCPS = DuckDueller.config?.minCPS ?: 10
+                val maxCPS = DuckDueller.config?.maxCPS ?: 14
+
+                if (System.currentTimeMillis() >= lastLeftClick + (1000 / RandomUtils.randomIntInRange(minCPS, maxCPS))) {
+                    leftClick()
+                    lastLeftClick = System.currentTimeMillis()
+                }
+            }
+        }
+    }
+
+    private fun rClickDown() {
+        if (DuckDueller.bot?.toggled() == true) {
+            rClickDown = true
+            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, true)
+        }
+    }
+
+    fun rClickUp() {
+        if (DuckDueller.bot?.toggled() == true) {
+            rClickDown = false
+            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, false)
+        }
+    }
+
+    @SubscribeEvent
+    fun onTick(ev: TickEvent.ClientTickEvent) {
+        if (DuckDueller.mc.thePlayer != null && DuckDueller.bot?.toggled() == true) {
+            if (leftAC) {
+                leftACFunc()
+            }
+
+            if (leftClickDur > 0) {
+                leftClickDur--
+            } else {
+                KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, false)
+            }
+        }
+        if (DuckDueller.mc.thePlayer != null && DuckDueller.bot?.toggled() == true && tracking && DuckDueller.bot?.opponent() != null) {
+            if (_runningAway) {
+                _usingProjectile = false
+            }
+            val player = DuckDueller.mc.thePlayer
+            val opponent = DuckDueller.bot?.opponent()!!
+            var rotations = EntityUtils.getRotations(player, opponent, false)
+
+            if (rodAiming && !_runningAway) {
+                val rodRotations = solveRodAim(player, opponent)
+                if (rodRotations != null) {
+                    rotations = rodRotations
+                }
+            }
+
+            if (rotations != null) {
+                if (_runningAway) {
+                    if (runningRotations == null) {
+                        runningRotations = rotations
+                        runningRotations!![0] += 180 + RandomUtils.randomDoubleInRange(-5.0, 5.0).toFloat()
+                    }
+                    rotations = runningRotations!!
+                }
+
+                if (_usingPotion) {
+                    if (splashAim == 0.0) {
+                        splashAim = RandomUtils.randomDoubleInRange(80.0, 90.0)
+                    }
+                    rotations[1] = splashAim.toFloat()
+                }
+
+                // smoothed (low-pass filtered) noise instead of a fresh random value every tick
+                val lookRand = (DuckDueller.config?.lookRand ?: 0).toDouble()
+                noiseYaw += (RandomUtils.randomDoubleInRange(-lookRand, lookRand).toFloat() - noiseYaw) * 0.25f
+                noisePitch += (RandomUtils.randomDoubleInRange(-lookRand, lookRand).toFloat() - noisePitch) * 0.25f
+
+                // slow, low-amplitude drift in the aim point so tracking wanders around the target
+                // instead of locking on perfectly. kept tiny while aiming a projectile.
+                val driftScale = if (rodAiming || _usingProjectile) 0.3f else 1.0f
+                val t = System.currentTimeMillis() / 1000.0
+                val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8).toFloat() * driftScale
+                val driftPitch = (cos(t * 1.3 + aimPhase) * 0.5).toFloat() * driftScale
+
+                targetYaw = rotations[0] + noiseYaw + driftYaw
+                targetPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
+
+                val factor = when (EntityUtils.getDistanceNoY(player, opponent)) {
+                    in 0f..10f -> 1.0f
+                    in 10f..20f -> 0.6f
+                    in 20f..30f -> 0.4f
+                    else -> 0.2f
+                }
+
+                // config values are degrees per tick, convert to degrees per second
+                maxSpeedH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor * 20f
+                maxSpeedV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor * 20f
+                hasTarget = true
+            }
+        } else {
+            hasTarget = false
+        }
+    }
+
+    /**
+     * Runs every rendered frame. Moves the camera toward the aim target with limited acceleration, like a real
+     * mouse hand would: it speeds up, then slows down as it gets close, instead of jumping once per tick.
+     */
+    @SubscribeEvent
+    fun onRender(ev: TickEvent.RenderTickEvent) {
+        if (ev.phase != TickEvent.Phase.START) return
+
+        val now = System.nanoTime()
+        val dt = (now - lastFrameNs) / 1_000_000_000.0f
+        lastFrameNs = now
+
+        val player = DuckDueller.mc.thePlayer
+        if (player == null || DuckDueller.bot?.toggled() != true || !tracking || !hasTarget) {
+            yawVel = 0f
+            pitchVel = 0f
+            return
+        }
+        if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
+
+        val errYaw = MathHelper.wrapAngleTo180_float(targetYaw - player.rotationYaw)
+        val errPitch = targetPitch - player.rotationPitch
+
+        val wantYawVel = (errYaw * stiffness).coerceIn(-maxSpeedH, maxSpeedH)
+        val wantPitchVel = (errPitch * stiffness).coerceIn(-maxSpeedV, maxSpeedV)
+
+        yawVel = approach(yawVel, wantYawVel, maxSpeedH * accelTime * dt)
+        pitchVel = approach(pitchVel, wantPitchVel, maxSpeedV * accelTime * dt)
+
+        var stepYaw = yawVel * dt
+        var stepPitch = pitchVel * dt
+
+        // never step past the target
+        if (stepYaw * errYaw > 0f && abs(stepYaw) > abs(errYaw)) stepYaw = errYaw
+        if (stepPitch * errPitch > 0f && abs(stepPitch) > abs(errPitch)) stepPitch = errPitch
+
+        // setAngles is what real mouse movement uses, it keeps the previous rotation in sync so the camera
+        // interpolates correctly between ticks. units are mouse counts (0.15 degrees each)
+        player.setAngles(stepYaw / 0.15f, -stepPitch / 0.15f)
+    }
+
+    private fun approach(current: Float, target: Float, maxDelta: Float): Float {
+        return if (current < target) minOf(current + maxDelta, target) else maxOf(current - maxDelta, target)
+    }
+
+    /**
+     * Aim for a fishing rod cast. The hook is launched at 1.5 blocks/tick along the look direction, then each tick
+     * it moves, loses 0.04 vertical speed to gravity and keeps 92% of its speed to drag. This simulates that to find
+     * the pitch that puts the hook at the target's body height at the target's distance, and leads a moving target
+     * by the hook's flight time.
+     */
+    private fun solveRodAim(player: EntityPlayer, target: Entity): FloatArray? {
+        val yawRad = Math.toRadians(player.rotationYaw.toDouble())
+        val sx = player.posX - cos(yawRad) * 0.16
+        val sy = player.posY + player.eyeHeight - 0.1
+        val sz = player.posZ - sin(yawRad) * 0.16
+
+        // target velocity per tick, clamped so a single odd frame can't throw the aim off
+        val vx = (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
+        val vz = (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
+        val aimY = target.posY + target.height * 0.5
+
+        rodFlightTicks = -1.0
+        var flight = 0.0
+        var pitch = 0.0
+        var yaw = 0.0
+        var solved = false
+
+        for (i in 0 until 3) {
+            val lead = flight * Adaptive.rodLeadScale() // usually less than the full lead, players change direction a lot
+            val dx = (target.posX + vx * lead) - sx
+            val dz = (target.posZ + vz * lead) - sz
+            val horiz = sqrt(dx * dx + dz * dz)
+            if (horiz < 0.5) return null
+
+            val sol = solveRodPitch(horiz, aimY - sy) ?: return if (solved) buildRotations(player, yaw, pitch) else null
+            pitch = sol[0]
+            flight = sol[1]
+            yaw = atan2(dz, dx) * 180.0 / Math.PI - 90.0
+            solved = true
+        }
+
+        rodFlightTicks = flight
+        return buildRotations(player, yaw, pitch)
+    }
+
+    private fun buildRotations(player: EntityPlayer, yaw: Double, pitch: Double): FloatArray {
+        return floatArrayOf(
+            player.rotationYaw + MathHelper.wrapAngleTo180_float(yaw.toFloat() - player.rotationYaw),
+            pitch.toFloat()
+        )
+    }
+
+    /**
+     * @return {pitch, flight time in ticks} for the flattest arc that reaches the given horizontal distance at the
+     * given height offset, or null if the hook can't get there
+     */
+    private fun solveRodPitch(horiz: Double, dy: Double): DoubleArray? {
+        var bestPitch = 0.0
+        var bestErr = Double.MAX_VALUE
+        var bestTicks = 0.0
+
+        var pitch = 45.0
+        while (pitch >= -30.0) { // flattest arcs first
+            val rad = Math.toRadians(pitch)
+            var hs = 1.5 * cos(rad)
+            var vy = -1.5 * sin(rad)
+            var h = 0.0
+            var y = 0.0
+
+            var n = 0
+            while (n < 60) {
+                val nh = h + hs
+                val ny = y + vy
+                n++
+                if (nh >= horiz) {
+                    if (nh > h) {
+                        val frac = (horiz - h) / (nh - h)
+                        val yAt = y + (ny - y) * frac
+                        val err = abs(yAt - dy)
+                        if (err < bestErr - 0.02) {
+                            bestErr = err
+                            bestPitch = pitch
+                            bestTicks = (n - 1) + frac
+                        }
+                    }
+                    break
+                }
+                h = nh
+                y = ny
+                vy = (vy - 0.04) * 0.92
+                hs *= 0.92
+            }
+            pitch -= 0.25
+        }
+
+        return if (bestErr < 0.5) doubleArrayOf(bestPitch, bestTicks) else null
+    }
+
+}

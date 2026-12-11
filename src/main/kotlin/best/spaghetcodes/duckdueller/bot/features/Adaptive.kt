@@ -1,0 +1,343 @@
+package best.spaghetcodes.duckdueller.bot.features
+
+import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.StateManager
+import best.spaghetcodes.duckdueller.utils.ChatUtils
+import best.spaghetcodes.duckdueller.utils.RandomUtils
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import net.minecraft.entity.player.EntityPlayer
+import java.io.File
+import kotlin.math.sqrt
+
+/**
+ * Online learning for the bot.
+ *
+ * Two things are learned while fighting:
+ *  - how long to hold each strafe direction (scored by damage dealt minus damage taken over 5 second windows)
+ *  - how far to lead moving targets with the rod (scored by whether the hook actually connected)
+ *
+ * Each is a small epsilon-greedy bandit. Results are stored per opponent name and globally, and new choices blend
+ * the opponent's own history with the global history, so a rematch starts from what worked last time while a new
+ * opponent starts from what works in general. Everything is saved to config/duckdueller-adaptive.json.
+ *
+ * This object also decides when health is low enough to switch into the retreat behaviour (see Retreat).
+ */
+object Adaptive {
+
+    private val strafeMults = doubleArrayOf(0.6, 1.0, 1.6, 2.2)
+    private val leadScales = doubleArrayOf(0.4, 0.7, 1.0)
+    private const val PRIOR_WEIGHT = 3.0
+    private const val EPSILON = 0.2
+    private const val SEGMENT_TICKS = 100
+
+    // rod cycle bookkeeping, shared with Rod
+    @Volatile var rodSeq = 0
+    @Volatile var lastRodCast = 0L
+
+    // true once the current cast has connected with the opponent
+    @Volatile var hookConnected = false
+
+    @Synchronized
+    fun nextRodSeq(): Int {
+        rodSeq++
+        return rodSeq
+    }
+
+    private val profiles = HashMap<String, HashMap<String, DoubleArray>>()
+    private var loaded = false
+    private var currentName = ""
+
+    private var inFight = false
+    private var fightTicks = 0
+    private var lastMyHp = 0.0
+    private var lastOppHp = 0.0
+    private var segDealt = 0.0
+    private var segTaken = 0.0
+    private var segTicks = 0
+    private var fightDealt = 0.0
+    private var fightTaken = 0.0
+    private var strafeArm = 1
+    private var leadArm = 1
+
+    private var castTicks = -1
+    private var castHit = false
+    private var prevHurt = 0
+
+    private var lastLatSign = 0
+    private var flips = 0
+
+    private var retreating = false
+    private var retreatEnded = false
+
+    fun enabled(): Boolean = DuckDueller.config?.adaptiveLearning ?: true
+
+    /**
+     * Multiplier applied to the strafe hold times
+     */
+    fun strafeMultiplier(): Double {
+        return if (enabled() && inFight) strafeMults[strafeArm] else 1.0
+    }
+
+    /**
+     * How far to lead a moving target with the rod, as a fraction of the hook's flight time
+     */
+    fun rodLeadScale(): Double {
+        if (!enabled() || !inFight) return 0.7
+        // opponents that change direction a lot are hard to lead, so trust the lead less
+        val erratic = (1.4 - flipRate() * 0.5).coerceIn(0.4, 1.0)
+        return leadScales[leadArm] * erratic
+    }
+
+    private fun flipRate(): Double {
+        val seconds = maxOf(fightTicks / 20.0, 3.0)
+        return flips / seconds
+    }
+
+    /**
+     * Called by Rod when a cast is thrown
+     */
+    @Synchronized
+    fun rodCastStarted() {
+        lastRodCast = System.currentTimeMillis()
+        castTicks = 0
+        castHit = false
+        hookConnected = false
+    }
+
+    private fun effectiveHp(e: EntityPlayer): Double = (e.health + e.absorptionAmount).toDouble()
+
+    /**
+     * Low health compared to the opponent. Uses hysteresis so it doesn't flicker on and off at the threshold.
+     */
+    @Synchronized
+    fun shouldRetreat(player: EntityPlayer, opponent: EntityPlayer): Boolean {
+        if (!(DuckDueller.config?.lowHpRetreat ?: true)) {
+            if (retreating) {
+                retreating = false
+                retreatEnded = true
+            }
+            return false
+        }
+
+        val me = effectiveHp(player)
+        val opp = effectiveHp(opponent)
+
+        if (!retreating) {
+            if (me <= 8.0 && me < opp * 0.55 && opp - me >= 4.0) {
+                retreating = true
+                ChatUtils.info("Low health, backing off to heal")
+            }
+        } else {
+            if (me >= 13.0 || me >= opp * 0.85) {
+                retreating = false
+                retreatEnded = true
+                ChatUtils.info("Health recovered, back to fighting")
+            }
+        }
+        return retreating
+    }
+
+    /**
+     * True once, right after retreat mode ends, so the caller can release the keys it was holding
+     */
+    @Synchronized
+    fun consumeRetreatEnded(): Boolean {
+        val r = retreatEnded
+        retreatEnded = false
+        return r
+    }
+
+    /**
+     * Called every tick by the bot
+     */
+    @Synchronized
+    fun tick(player: EntityPlayer?, opponent: EntityPlayer?) {
+        val playing = StateManager.state == StateManager.States.PLAYING
+        if (player == null || opponent == null || !playing) {
+            retreating = false
+            retreatEnded = false
+            if (inFight) endFight()
+            return
+        }
+        if (!enabled()) return
+
+        if (!inFight) startFight(player, opponent)
+        fightTicks++
+
+        // damage dealt / taken, from health changes
+        val myHp = effectiveHp(player)
+        val oppHp = effectiveHp(opponent)
+        if (myHp < lastMyHp) segTaken += lastMyHp - myHp
+        if (oppHp < lastOppHp) segDealt += lastOppHp - oppHp
+        lastMyHp = myHp
+        lastOppHp = oppHp
+
+        // how often the opponent changes strafe direction (sideways speed relative to the line between us)
+        val dx = opponent.posX - player.posX
+        val dz = opponent.posZ - player.posZ
+        val d = sqrt(dx * dx + dz * dz)
+        if (d > 1.0) {
+            val vx = opponent.posX - opponent.prevPosX
+            val vz = opponent.posZ - opponent.prevPosZ
+            val lat = (vx * -dz + vz * dx) / d
+            val sign = if (lat > 0.06) 1 else if (lat < -0.06) -1 else 0
+            if (sign != 0) {
+                if (lastLatSign != 0 && sign != lastLatSign) flips++
+                lastLatSign = sign
+            }
+        }
+
+        // score the strafe setting every few seconds, then choose the next one
+        segTicks++
+        if (segTicks >= SEGMENT_TICKS) {
+            record("sN", "sS", strafeArm, segDealt - segTaken)
+            fightDealt += segDealt
+            fightTaken += segTaken
+            segDealt = 0.0
+            segTaken = 0.0
+            segTicks = 0
+            strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
+        }
+
+        // score the rod lead once we know whether the hook connected
+        if (castTicks >= 0) {
+            castTicks++
+            val hook = player.fishEntity
+            // two signals for a hit: the hook latched onto something, or the opponent's hurt flash went up
+            if (hook != null && hook.caughtEntity != null) castHit = true
+            if (castTicks > 1 && opponent.hurtTime > prevHurt) castHit = true
+            prevHurt = opponent.hurtTime
+            if (castHit) hookConnected = true
+            if (castHit || castTicks >= 18) {
+                record("lN", "lH", leadArm, if (castHit) 1.0 else 0.0)
+                castTicks = -1
+                leadArm = pick("lN", "lH", leadScales.size, 0.5)
+            }
+        }
+    }
+
+    private fun startFight(player: EntityPlayer, opponent: EntityPlayer) {
+        loadIfNeeded()
+        inFight = true
+        fightTicks = 0
+        currentName = opponent.name.lowercase()
+        lastMyHp = effectiveHp(player)
+        lastOppHp = effectiveHp(opponent)
+        segDealt = 0.0
+        segTaken = 0.0
+        segTicks = 0
+        fightDealt = 0.0
+        fightTaken = 0.0
+        castTicks = -1
+        lastLatSign = 0
+        flips = 0
+        strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
+        leadArm = pick("lN", "lH", leadScales.size, 0.5)
+        ChatUtils.info("Adaptive: strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}")
+    }
+
+    private fun endFight() {
+        if (segTicks >= 40) {
+            record("sN", "sS", strafeArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
+            fightDealt += segDealt
+            fightTaken += segTaken
+        }
+        inFight = false
+        castTicks = -1
+        save()
+        ChatUtils.info("Adaptive: fight over (dealt ${"%.1f".format(fightDealt)}, took ${"%.1f".format(fightTaken)})")
+    }
+
+    // ---------- learning ----------
+
+    private fun profile(name: String): HashMap<String, DoubleArray> {
+        return profiles.getOrPut(name) {
+            hashMapOf(
+                "sN" to DoubleArray(strafeMults.size),
+                "sS" to DoubleArray(strafeMults.size),
+                "lN" to DoubleArray(leadScales.size),
+                "lH" to DoubleArray(leadScales.size)
+            )
+        }
+    }
+
+    private fun record(nKey: String, sKey: String, arm: Int, reward: Double) {
+        val names = if (currentName.isEmpty()) listOf("*") else listOf(currentName, "*")
+        for (name in names) {
+            val p = profile(name)
+            p[nKey]!![arm] += 1.0
+            p[sKey]!![arm] += reward
+        }
+    }
+
+    /**
+     * Epsilon-greedy choice. An arm's value is its mean reward against this opponent, blended with its mean reward
+     * against everyone (worth PRIOR_WEIGHT samples) so sparse data doesn't swing the choice too hard.
+     */
+    private fun pick(nKey: String, sKey: String, size: Int, default: Double): Int {
+        if (RandomUtils.randomDoubleInRange(0.0, 1.0) < EPSILON) {
+            return RandomUtils.randomIntInRange(0, size - 1)
+        }
+        val p = profile(if (currentName.isEmpty()) "*" else currentName)
+        val g = profile("*")
+        var best = 0
+        var bestValue = -Double.MAX_VALUE
+        for (i in 0 until size) {
+            val gMean = if (g[nKey]!![i] > 0.0) g[sKey]!![i] / g[nKey]!![i] else default
+            val value = (p[sKey]!![i] + PRIOR_WEIGHT * gMean) / (p[nKey]!![i] + PRIOR_WEIGHT)
+            if (value > bestValue) {
+                bestValue = value
+                best = i
+            }
+        }
+        return best
+    }
+
+    // ---------- persistence ----------
+
+    private fun file(): File = File(DuckDueller.mc.mcDataDir, "config/duckdueller-adaptive.json")
+
+    private fun valid(v: HashMap<String, DoubleArray>): Boolean {
+        return v["sN"]?.size == strafeMults.size && v["sS"]?.size == strafeMults.size &&
+                v["lN"]?.size == leadScales.size && v["lH"]?.size == leadScales.size
+    }
+
+    private fun loadIfNeeded() {
+        if (loaded) return
+        loaded = true
+        try {
+            val f = file()
+            if (f.exists()) {
+                val type = object : TypeToken<HashMap<String, HashMap<String, DoubleArray>>>() {}.type
+                val data: HashMap<String, HashMap<String, DoubleArray>>? = Gson().fromJson(f.readText(), type)
+                if (data != null) {
+                    for ((k, v) in data) {
+                        if (valid(v)) profiles[k] = v
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // a missing or corrupted file just means starting fresh
+        }
+    }
+
+    private fun save() {
+        try {
+            if (profiles.size > 150) {
+                val drop = profiles.entries
+                    .filter { it.key != "*" }
+                    .sortedBy { it.value["sN"]?.sum() ?: 0.0 }
+                    .take(profiles.size - 150)
+                    .map { it.key }
+                for (k in drop) profiles.remove(k)
+            }
+            val f = file()
+            f.parentFile?.mkdirs()
+            f.writeText(Gson().toJson(profiles))
+        } catch (e: Exception) {
+            // not worth crashing over
+        }
+    }
+
+}
