@@ -41,7 +41,7 @@ interface Retreat : Rod, Gap {
             Mouse.startTracking()
             Movement.startSprinting()
             Movement.stopBackward()
-            if (distance > 2.2f) Movement.startForward() else Movement.stopForward()
+            Movement.stopForward() // low on health: hold our ground and swing, don't press into them
             Combat.startRandomStrafe(150, 380)
             val held = player.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("sword")) {
@@ -63,11 +63,10 @@ interface Retreat : Rod, Gap {
 
         when (Tactics.passivePhase) {
             Tactics.PHASE_ROD -> {
-                if (Tactics.lastRodHit > Tactics.phaseStart) {
-                    Tactics.setPhase(Tactics.PHASE_STRIKE) // got the rod hit, now the sword hit
-                } else if (now - Tactics.phaseStart > 3000 && distance < 6f) {
-                    Tactics.setPhase(Tactics.PHASE_STRIKE) // rod isn't connecting and they are close, go for it
+                if (Tactics.lastRodHit > Tactics.phaseStart && Tactics.rodAdvantageLive(distance)) {
+                    Tactics.setPhase(Tactics.PHASE_STRIKE) // a rod hit we can still use: now the sword hit
                 } else {
+                    // low on health the rod keeps going until it lands: no going in without it
                     Mouse.stopLeftAC()
                     holdRodRange(distance)
                     Combat.startRandomStrafe(250, 650)

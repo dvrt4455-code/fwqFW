@@ -97,7 +97,9 @@ object Tactics {
             val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing - pingTicks() * 0.5).coerceAtLeast(0.0) else 99.0
             // keep the hook only if it lands with time to spare: if it misses we still need about a tick and a half
             // to drop the rod and get the sword out before they are in reach
-            if (landsAt > now && (landsAt - now) + MISS_RECOVERY_MS < ticksToContact * 50.0) return false
+            // and only bet on it if our rod has actually been landing this fight, unless there is plenty of time
+            val trusted = Adaptive.rodHitChance() >= 0.35 || ticksToContact > 8.0
+            if (trusted && landsAt > now && (landsAt - now) + MISS_RECOVERY_MS < ticksToContact * 50.0) return false
         }
         return true
     }
@@ -986,7 +988,9 @@ object Tactics {
         val opp = DuckDueller.bot?.opponent() ?: return false
         val mine = me.health + me.absorptionAmount
         val theirs = opp.health + opp.absorptionAmount
-        val big = mine - theirs >= 8f || (theirs <= 6f && mine >= theirs + 6f)
+        // much more health than them AND healthy ourselves: 4+ hearts ahead with at least 6 hearts left. them being
+        // low means nothing if we are low too (a 1 heart vs 4 hearts "lead" is one combo from losing)
+        val big = mine >= 12f && mine - theirs >= 8f
         return big && !inDisadvantage() && opponentComboNow < 1
     }
 
@@ -1104,7 +1108,7 @@ object Tactics {
         if (OpponentModel.theirHookOut && !held.contains("sword") && distance < 6.5f) reasons.add("their rod is out")
         if (!OpponentModel.blocking) {
             if (turnedAway && distance < awayRange) reasons.add("turned away")
-            if (theirHp <= finishHp && myHp > theirHp + 2f && distance < 7f) reasons.add("finish them")
+            if (theirHp <= finishHp && myHp >= 12f && myHp >= theirHp + 8f && distance < 7f) reasons.add("finish them")
             // aggressive: a plain trade is fine as long as they aren't the one comboing and we aren't behind
         }
         // skip reasons that keep going badly against this opponent
