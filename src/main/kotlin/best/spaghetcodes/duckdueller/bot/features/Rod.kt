@@ -97,22 +97,19 @@ interface Rod {
         if (distance > 3.4f) Mouse.stopLeftAC()
 
         val range = Adaptive.rodRange()
-        // how eagerly it closes in: pressing W until it is at range, or hanging back and letting A/D do the work
+        // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = if (Adaptive.rodPressure()) range else range + 1.5f
+        Movement.stopBackward()
         if (distance > closeIn) {
-            Movement.stopBackward()
+            // not in rod range yet, walk up
             Movement.startForward()
-        } else if (distance < range - 1.2f) {
-            Movement.stopForward()
-            Movement.startBackward()
         } else {
+            // in range: let go of W and move with A and D only, the rod does the work
             Movement.stopForward()
-            Movement.stopBackward()
+            Combat.startRandomStrafe(250, 700)
         }
 
-        if (distance < range + 4f) {
-            Combat.startRandomStrafe(250, 700)
-        } else {
+        if (distance > closeIn + 2f) {
             Combat.stopRandomStrafe()
         }
 
@@ -122,8 +119,9 @@ interface Rod {
             Movement.stopJumping()
         }
 
+        // only rod from close range, a hit from across the arena doesn't set up anything
         val now = System.currentTimeMillis()
-        if (distance in 1.8f..11f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= closeIn + 1f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

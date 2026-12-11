@@ -124,6 +124,8 @@ object Adaptive {
         castTicks = 0
         castHit = false
         hookConnected = false
+        // start from the opponent's current hurt flash, otherwise an old hit from before the cast counts as a rod hit
+        prevHurt = DuckDueller.bot?.opponent()?.hurtTime ?: 0
     }
 
     private fun effectiveHp(e: EntityPlayer): Double = (e.health + e.absorptionAmount).toDouble()
@@ -145,12 +147,12 @@ object Adaptive {
         val opp = effectiveHp(opponent)
 
         if (!retreating) {
-            if (me <= 14.0 && opp - me >= 3.0) {
+            if (me <= 10.0 && opp - me >= 4.0 && me < opp * 0.7) {
                 retreating = true
                 ChatUtils.info("Lower health than the opponent, playing passive")
             }
         } else {
-            if (me >= 17.0 || me >= opp - 0.5) {
+            if (me >= 14.0 || me >= opp - 1.0) {
                 retreating = false
                 retreatEnded = true
                 ChatUtils.info("Health is even again, back to normal")
@@ -230,7 +232,7 @@ object Adaptive {
             if (castTicks > 1 && opponent.hurtTime > prevHurt) castHit = true
             prevHurt = opponent.hurtTime
             if (castHit) {
-                if (!hookConnected) Tactics.rodHit() // tells the rod hit gate and the passive cycle
+                if (!hookConnected) Tactics.rodHit(d.toFloat()) // tells the rod hit gate and the passive cycle
                 hookConnected = true
             }
             if (castHit || castTicks >= 18) {

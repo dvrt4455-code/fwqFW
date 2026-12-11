@@ -16,9 +16,12 @@ object Tactics {
     // while this is in the future Movement.stopJumping() is ignored, so a step jump can't be cancelled by the bot's own logic
     @Volatile var forceJumpUntil = 0L
 
-    // when the last rod hit / sword hit landed
+    // when the last rod hit / sword hit landed. a "close" rod hit is one that landed from rod range, the gate only
+    // counts those: a hit from across the arena doesn't set up a combo
     @Volatile var lastRodHit = 0L
+    @Volatile var lastCloseRodHit = 0L
     @Volatile var lastSwordHit = 0L
+    private const val CLOSE_HIT_DISTANCE = 6.5f
 
     // ---------- rod hit gate ----------
 
@@ -43,6 +46,7 @@ object Tactics {
     fun reset() {
         forceJumpUntil = 0L
         lastRodHit = 0L
+        lastCloseRodHit = 0L
         lastSwordHit = 0L
         gateSince = 0L
         gateGiveUpUntil = 0L
@@ -53,8 +57,10 @@ object Tactics {
         phaseStart = 0L
     }
 
-    fun rodHit() {
-        lastRodHit = System.currentTimeMillis()
+    fun rodHit(distance: Float = 0f) {
+        val now = System.currentTimeMillis()
+        lastRodHit = now
+        if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
     }
 
     fun swordHit() {
@@ -104,8 +110,9 @@ object Tactics {
             gateSince = 0L
             return false
         }
-        // got the rod hit (or are trading sword hits): time to fight
-        if (now - lastRodHit < 4000 || (combo >= 1 && distance < 5f)) {
+        // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment, if they get away
+        // from the combo the gate comes back and the bot rods again
+        if (now - lastCloseRodHit < 2500 || (combo >= 1 && distance < 4.5f)) {
             gateSince = 0L
             return false
         }
