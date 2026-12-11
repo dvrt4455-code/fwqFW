@@ -78,6 +78,19 @@ interface Rod {
                         val castAt = System.currentTimeMillis()
                         val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
 
+                        // judge every cast on its own: when the next cast starts before this one is resolved the check
+                        // below is cancelled, and then a miss was never noticed. no rod hit by the time the hook has
+                        // had its flight and a moment more means it missed
+                        val hitMark = Tactics.lastRodHit
+                        TimeUtils.setTimeout(fun () {
+                            if (StateManager.state != StateManager.States.PLAYING) return
+                            if (Tactics.lastRodHit != hitMark) return
+                            Tactics.rodMissed(seq)
+                            val o = DuckDueller.bot?.opponent()
+                            val me = mc_.thePlayer
+                            if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
+                        }, (flightMs + 380).toLong())
+
                         // keep aiming until after the hook has actually been launched
                         TimeUtils.setTimeout(fun () {
                             if (seq == Adaptive.rodSeq) {
@@ -98,7 +111,7 @@ interface Rod {
                             // (the hurt flash can arrive a little after the hook is done, so give it a moment)
                             TimeUtils.setTimeout(fun () {
                                 if (!Adaptive.hookConnected) {
-                                    Tactics.rodMissed()
+                                    Tactics.rodMissed(seq)
                                     val o = DuckDueller.bot?.opponent()
                                     val me = mc_.thePlayer
                                     if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
@@ -152,6 +165,7 @@ interface Rod {
         // passive mode (low health) casts without the gate: there, being close is the point (a close rod hit), so only
         // being comboed stops a cast. checking the gate there aborted every cast and flickered rod/sword all match
         if (Tactics.passiveOn) return Tactics.underAttack(d)
+        if (System.currentTimeMillis() < Tactics.forceRodUntil) return false
         return Tactics.gateSince == 0L || Tactics.underAttack(d) || Tactics.inMelee
     }
 
@@ -202,7 +216,23 @@ interface Rod {
         Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
-        if (Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
+        // behind: pick one of engage / back off / rod them away (learned from how each worked out before)
+        val opp = DuckDueller.bot?.opponent()
+        val rec = if (opp != null) Recovery.tick(
+            Tactics.advantageScore, distance, hasRod,
+            (player.health + player.absorptionAmount).toDouble(), (opp.health + opp.absorptionAmount).toDouble()
+        ) else -1
+        Tactics.forceRodUntil = if (rec == Recovery.ROD) System.currentTimeMillis() + 300 else 0L
+        if (rec == Recovery.ENGAGE) Tactics.lockMelee(300)
+        if (rec == Recovery.BACKOFF) {
+            Mouse.startTracking()
+            if (distance <= Tactics.SWING_RANGE && player.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) Mouse.startLeftAC()
+            Movement.stopForward()
+            Movement.startBackward()
+            Combat.startRandomStrafe(150, 350)
+            return true
+        }
+        if (rec != Recovery.ROD && Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
@@ -306,7 +336,7 @@ interface Rod {
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && (!Tactics.inMelee || now < Tactics.forceRodUntil) && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true
