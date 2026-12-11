@@ -480,6 +480,58 @@ object Tactics {
     // set each tick by the bots while they hold their ground without an advantage (passive contact)
     @Volatile var passiveContactUntil = 0L
 
+    // ---------- jump hits ----------
+
+    /** one jump that the bot's own "stay on the ground" logic can't cancel halfway */
+    fun jumpNow(holdMs: Long) {
+        val now = System.currentTimeMillis()
+        if (now < forceJumpUntil) return
+        forceJumpUntil = now + holdMs
+        Movement.startJumping()
+        TimeUtils.setTimeout(fun () { Movement.stopJumping() }, holdMs.toInt() + 10)
+    }
+
+    private var lastJumpHitFor = 0L
+    private var comboJumpToggle = false
+
+    /**
+     * Jump hits only where they pay off (Classic / OP), checked every tick:
+     *  - combo crit: right after our hit they are in its knockback and can't take another hit for about 10 ticks. a
+     *    jump ~4 ticks after our hit has us falling exactly when that runs out, so the next hit is a critical hit
+     *    (150%). every other hit, only while they are on the ground and in reach, and never while they hit back
+     *  - high ground: they stand a block above us in reach, a jump is the only way to hit them
+     *  - chasing someone running away out of a fight: a sprint jump is the fastest way to move (7.1 vs 5.6 blocks/s)
+     */
+    fun jumpHitTick(me: EntityPlayer, opp: EntityPlayer, distance: Float, combo: Int) {
+        val name = DuckDueller.bot?.getName() ?: return
+        if (name != "Classic" && name != "OP") return
+        if (!me.onGround || Mouse.isUsingProjectile() || Mouse.rodAiming) return
+        val now = System.currentTimeMillis()
+        val sword = me.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+
+        // combo crit
+        val sinceHit = now - lastSwordHit
+        if (sword && combo >= 1 && sinceHit in 150..260 && lastJumpHitFor != lastSwordHit && opp.onGround &&
+            distance in 2.2f..3.6f && !underAttack(distance) && lastSwordHit > lastHitTaken) {
+            lastJumpHitFor = lastSwordHit
+            comboJumpToggle = !comboJumpToggle
+            if (comboJumpToggle) {
+                DebugLog.event("jump hit (combo crit) at ${"%.2f".format(distance)}")
+                jumpNow(120)
+            }
+            return
+        }
+        // high ground
+        if (sword && opp.onGround && opp.posY - me.posY > 0.6 && distance < 4.0f) {
+            jumpNow(120)
+            return
+        }
+        // chase a runner from out of the fight
+        if (OpponentModel.fleeing && distance > 6f && distance < 20f && mayPush(distance, combo) && Movement.forward()) {
+            jumpNow(100)
+        }
+    }
+
     // ---------- jump reset ----------
 
     // arm 0 = take the hit as it comes, arm 1 = jump as it lands. each arm is scored by whether we got hit again
