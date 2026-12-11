@@ -78,6 +78,15 @@ interface Rod {
                             }, 105)
                             return@whenClickReady
                         }
+                        // durability guard: a cast is only sent if, since the last cast, the rod has been switched away
+                        // and the other item held long enough (150 ms) for the server to have dropped the old hook.
+                        // otherwise this click would reel that hook in and cost durability: drop it first, cast later
+                        if (!castIsSafe()) {
+                            DebugLog.event("cast held back: old hook may still be out on the server, switching off the rod first")
+                            Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
+                            Inventory.setInvItem("sword")
+                            return@whenClickReady
+                        }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
                         LossReview.cast()
@@ -155,9 +164,23 @@ interface Rod {
         Inventory.setInvItem("sword")
     }
 
+    /**
+     * Safe to send a cast: no cast yet this game, or the rod was switched away after the last cast and the other item
+     * stayed in hand for 150+ ms (at least two server ticks, so the server saw it and dropped the hook).
+     */
+    private fun castIsSafe(): Boolean {
+        val now = System.currentTimeMillis()
+        if (Adaptive.lastRodCast == 0L) return true
+        val left = Inventory.lastLeftRodAt
+        if (left <= Adaptive.lastRodCast) return false
+        val heldOff = (if (Inventory.lastSelectedRodAt > left) Inventory.lastSelectedRodAt else now) - left
+        return heldOff >= 150
+    }
+
     private fun flickRod(seq: Int) {
-        if (seq != Adaptive.rodSeq) return
-        if (mc_.thePlayer?.fishEntity == null) return // already gone
+        // no "is the hook still there?" check: with high ping the client often hasn't even seen the hook arrive yet,
+        // and skipping the flick then left the hook alive on the server with the rod in hand -> the next cast reeled
+        // it in (durability). every cast gets its hotbar switch, always
         DebugLog.event("flick away to drop hook")
         Inventory.setInvItem("sword")
         // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
@@ -167,7 +190,7 @@ interface Rod {
             if (opponentInMelee()) return
             val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
-        }, RandomUtils.randomIntInRange(55, 70))
+        }, RandomUtils.randomIntInRange(150, 180)) // the sword has to be held across at least 2 server ticks, even with ping jitter
     }
 
     private fun opponentInMelee(): Boolean {

@@ -8,6 +8,11 @@ object Inventory {
     /**
      * Sets the players current item to the item passed
      */
+    // when the held item last went from the rod to something else (that is what makes the server drop a hook), and
+    // when the rod was last selected. used to make sure a cast never lands while an old hook is still out
+    @Volatile var lastLeftRodAt = 0L
+    @Volatile var lastSelectedRodAt = 0L
+
     fun setInvItem(item: String): Boolean {
         val _item = item.lowercase()
         // a held block key would use the next item the moment it is selected (casting the rod, drawing the bow)
@@ -18,8 +23,14 @@ object Inventory {
             for (i in 0..8) {
                 val stack = DuckDueller.mc.thePlayer.inventory.getStackInSlot(i)
                 if (stack != null && stack.unlocalizedName.lowercase().contains(_item)) {
-                    if (DuckDueller.mc.thePlayer.inventory.currentItem != i) DebugLog.event("switch to slot $i ($_item)")
-                    DuckDueller.mc.thePlayer.inventory.currentItem = i
+                    val inv = DuckDueller.mc.thePlayer.inventory
+                    if (inv.currentItem != i) {
+                        DebugLog.event("switch to slot $i ($_item)")
+                        val wasRod = inv.getCurrentItem()?.unlocalizedName?.lowercase()?.contains("rod") == true
+                        if (wasRod && !_item.contains("rod")) lastLeftRodAt = System.currentTimeMillis()
+                        if (!wasRod && _item.contains("rod")) lastSelectedRodAt = System.currentTimeMillis()
+                    }
+                    inv.currentItem = i
                     return true
                 }
             }
