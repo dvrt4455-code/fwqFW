@@ -42,6 +42,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val lobbyMovement = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Randomize Opening Path",
+        description = "Take a different, randomly chosen route out of spawn each game instead of a straight line.",
+        category = "General",
+    )
+    val randomOpeningPath = true
+
+    @Property(
     type = PropertyType.SWITCH,
     name = "Disable Chat Messages",
     description = "When this is enabled, the bot will not send any chat messages.",

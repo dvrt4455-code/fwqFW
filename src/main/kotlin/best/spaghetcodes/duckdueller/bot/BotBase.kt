@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.bot
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.OpeningPath
 import best.spaghetcodes.duckdueller.bot.player.*
 import best.spaghetcodes.duckdueller.core.KeyBindings
 import best.spaghetcodes.duckdueller.utils.*
@@ -101,6 +102,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Called when the game starts
      */
     protected open fun onGameStart() {}
+
+    /**
+     * Whether this mode should take a randomized route out of spawn (see OpeningPath).
+     */
+    protected open fun randomOpening(): Boolean = true
 
     /**
      * Called when the game ends
@@ -393,6 +399,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             if (toggled()) {
                 resetVars()
                 LobbyMovement.stop()
+                OpeningPath.stop()
                 Movement.clearAll()
                 Combat.stopRandomStrafe()
                 Mouse.stopLeftAC()
@@ -467,12 +474,14 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponentTimer = TimeUtils.setInterval(this::bakery, 0, 500)
             }, quickRefresh)
 
+            if (randomOpening()) OpeningPath.start() else OpeningPath.stop()
             onGameStart()
         }
     }
 
     private fun gameEnd() {
         if (toggled()) {
+            OpeningPath.stop()
             onGameEnd()
             resetVars()
 

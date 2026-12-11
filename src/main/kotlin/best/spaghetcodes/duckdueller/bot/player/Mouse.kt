@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.OpeningPath
 import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
@@ -223,7 +224,11 @@ object Mouse {
                 val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8).toFloat() * driftScale
                 val driftPitch = (cos(t * 1.3 + aimPhase) * 0.5).toFloat() * driftScale
 
-                targetYaw = rotations[0] + noiseYaw + driftYaw
+                // randomized route out of spawn, fades to zero before the opponent is in range
+                val openingYaw = if (_runningAway || _usingPotion || _usingProjectile || rodAiming) 0f
+                    else OpeningPath.yawOffset(EntityUtils.getDistanceNoY(player, opponent))
+
+                targetYaw = rotations[0] + noiseYaw + driftYaw + openingYaw
                 targetPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
 
                 val factor = when (EntityUtils.getDistanceNoY(player, opponent)) {
