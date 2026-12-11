@@ -1067,7 +1067,8 @@ object Tactics {
         // hit and back: after the hit (two in a row with a big health lead), step back out of reach while they are
         // still in our knockback, before they can trade, and get the rod going again
         // off a rod hit: a proper combo (3 hits) before stepping back; big health lead 2; anything else 1
-        val needed = if (now - lastCloseRodHit < 2500) 3 else if (bigHpLead()) 2 else 1
+        // against someone standing still there is nothing to back off from: keep hitting
+        val needed = if (openingNow() && openingWhy == "standing still") 99 else if (now - lastCloseRodHit < 2500) 3 else if (bigHpLead()) 2 else 1
         if (hitsInRow >= needed) {
             hitAndBackUntil = now + 450 + (Math.random() * 250).toLong()
             hitsInRow = 0
@@ -1413,6 +1414,52 @@ object Tactics {
     @Volatile var openedWithRod = false
     private var apartSince = 0L
 
+    // ---------- openings: reading the opponent ----------
+    // a clear advantage is not only our rod hit. every tick the opponent is read: standing still / afk, not looking at
+    // us, using an item (bow, food: slowed and can't swing), holding the rod instead of the sword, knocked back and
+    // flying away from us, slowed down with no sprint, in the air from a hit (can't change direction). any of these,
+    // in a range we can get to before it is over, is an opening: the bot goes in and attacks
+    @Volatile var openingUntil = 0L
+    @Volatile var openingWhy = ""
+    private var lastOpeningLog = 0L
+
+    fun openingNow(): Boolean = System.currentTimeMillis() < openingUntil
+
+    private fun readOpening(me: EntityPlayer, opp: EntityPlayer, d: Float): String? {
+        if (beingComboed || opponentComboNow >= 2) return null
+        val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val sword = held.contains("sword")
+        val aimOff = opponentAimOffset()?.let { abs(it) } ?: 0.0
+        val speed = OpponentModel.speed()
+        // afk / standing still, not swinging: nothing to fear, walk in and hit
+        if (OpponentModel.stillTicks() >= 20 && OpponentModel.sinceSwing() > 1500 && d < 14f) return "standing still"
+        // looking well away from us: they can't hit what they don't look at
+        if (aimOff > 70.0 && d < 9f) return "looking away"
+        // drawing a bow / eating: slowed to a crawl, no swinging until they let go
+        if (opp.isEating && (held.contains("bow") || held.contains("apple") || held.contains("potion") || held.contains("food") || !sword) && d < 9f) return "using an item"
+        // holding the rod or the bow (not drawing): a switch away from the sword, a tick or two before they can swing
+        if (!sword && (held.contains("rod") || held.contains("bow")) && d < 6f && !OpponentModel.incomingHook) return "no sword in hand"
+        // knocked back and flying away from us (our hit or rod, any hit): their sprint is gone, follow it up
+        if (opp.hurtTime > 4 && OpponentModel.awaySpeed() > 0.12 && d < 7f) return "knocked back"
+        // in the air and not jumping at us: they can't change direction until they land, easy to catch and hit
+        if (OpponentModel.airborne && !OpponentModel.jumpingIn() && OpponentModel.approachSpeed() < 0.05 && d < 5.5f) return "in the air"
+        // slow, no sprint, not coming at us, for a while: they are not ready to fight
+        if (speed < 0.08 && !opp.isSprinting && OpponentModel.approachSpeed() < 0.05 && OpponentModel.stillTicks() >= 6 && d < 8f) return "slow, no sprint"
+        return null
+    }
+
+    fun openingTick(me: EntityPlayer, opp: EntityPlayer, d: Float) {
+        val why = readOpening(me, opp, d) ?: return
+        val now = System.currentTimeMillis()
+        openingUntil = now + 500 // refreshed every tick while it lasts, gone half a second after
+        if (why != openingWhy || now - lastOpeningLog > 2000) {
+            lastOpeningLog = now
+            DebugLog.event("OPENING ($why) at ${"%.1f".format(d)}: going in")
+        }
+        openingWhy = why
+        openedWithRod = true // the fight is open: the swing rule lets the sword work
+    }
+
     fun engagementTick(rawDistance: Float) {
         val now = System.currentTimeMillis()
         if (rawDistance > theirReach() + 2.5f) {
@@ -1515,6 +1562,7 @@ object Tactics {
         // a fixed 6 let the bot walk in and swing without a rod hit wherever the lag reach was over 6
         if (distance > maxOf(6f, theirReach() + 2.5f)) return true
         if (rodAdvantageLive(distance)) return true
+        if (openingNow()) return true
         if (bigHpLead() && !underAttack(distance)) return true
         // low on health: no pressing on just because we hit last, only a rod hit we can use sends us in
         val me = DuckDueller.mc.thePlayer
@@ -1566,6 +1614,7 @@ object Tactics {
         val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
         // a rod hit from close range landed: go in now, while they are knocked back with their sprint gone
         if (rodAdvantageLive(distance)) return off("rod hit landed, going in")
+        if (openingNow()) return off("opening: $openingWhy")
         // a big health lead: inside 5 blocks go for it with the sword (outside that the rod keeps going)
         if (bigHpLead() && distance < 5.0f) return off("big health lead, going in")
         // a sword combo is running: keep it going, the rod would only break it
@@ -1591,8 +1640,8 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (inDisadvantage()) return false // on the back foot: no running in, reset first
-        // passive: only a rod hit we can still use, or a big health lead, sends the bot in
-        return rodAdvantageLive(distance) || (bigHpLead() && distance < 5.5f)
+        // passive: only a rod hit we can still use, an opening, or a big health lead sends the bot in
+        return rodAdvantageLive(distance) || openingNow() || (bigHpLead() && distance < 5.5f)
     }
 
     @Volatile var punishWhy = ""

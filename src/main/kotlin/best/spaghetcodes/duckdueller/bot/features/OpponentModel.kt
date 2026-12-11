@@ -323,6 +323,13 @@ object OpponentModel {
      * how often they change direction: a player who flips A/D every half second is probably about to reverse, so
      * leading him by the full flight time throws the hook into empty space behind him.
      */
+    /** they haven't swung their sword for this long (ms) */
+    fun sinceSwing(): Long = if (lastSwordSwing == 0L) 99999L else System.currentTimeMillis() - lastSwordSwing
+    /** how long they have stood (nearly) still, in ticks */
+    fun stillTicks(): Int = stillTicks
+    /** moving away from us right now (blocks/tick, smoothed) */
+    fun awaySpeed(): Double = radial
+
     fun runInfo(): String = "run=$latRun/${"%.0f".format(avgHold)} lat=${"%.2f".format(lateralSpeedNow)} $lastStrafeMode"
 
     /**
