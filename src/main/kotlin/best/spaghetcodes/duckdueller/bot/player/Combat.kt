@@ -108,10 +108,19 @@ object Combat {
         lastFlip = System.currentTimeMillis() // counts as a fresh change: no instant re-flip
     }
 
-    /** called every client tick by the bot */
+    private var lastStrafeTick = -1
+
+    /** called by the bot every client tick; acts at most once per game tick (the tick event fires twice per tick) */
     fun strafeTick() {
+        val p = DuckDueller.mc.thePlayer ?: return
+        if (p.ticksExisted == lastStrafeTick) return
+        lastStrafeTick = p.ticksExisted
         if (randomStrafe && DuckDueller.bot?.toggled() == true) randomStrafeFunc()
     }
+
+    // never change strafe direction faster than this: a person can't reverse A/D every couple of ticks for long, and
+    // rapid reversals are what makes movement look erratic
+    private const val MIN_FLIP_MS = 250L
 
     private fun randomStrafeFunc() {
         if (!randomStrafe) return
@@ -136,12 +145,12 @@ object Combat {
         val awayDir = if (off == null) 0 else if (off > 0) -1 else 1
 
         // counter strafe as they step into reach
-        if (wasDist > 3.6f && dist <= 3.6f && dist > 2.0f && strafeDir != 0 && sinceFlip > 250) {
+        if (wasDist > 3.6f && dist <= 3.6f && dist > 2.0f && strafeDir != 0 && sinceFlip > MIN_FLIP_MS) {
             press(-strafeDir)
             return
         }
         // their aim has caught up with us: flip, make them turn the other way
-        if (off != null && kotlin.math.abs(off) < 3.0 && strafeDir != 0 && sinceFlip > 180) {
+        if (off != null && kotlin.math.abs(off) < 3.0 && strafeDir != 0 && sinceFlip > MIN_FLIP_MS + 100) {
             press(-strafeDir)
             return
         }
@@ -162,7 +171,7 @@ object Combat {
             // flip, unless going on still takes us away from their aim and they are far off it
             if (awayDir == strafeDir && off != null && kotlin.math.abs(off) > 12.0) {
                 holdUntil = now + nextStrafeDelay() / 2
-            } else {
+            } else if (sinceFlip > MIN_FLIP_MS) {
                 press(-strafeDir)
             }
         }

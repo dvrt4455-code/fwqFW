@@ -463,14 +463,7 @@ object Tactics {
         // lose every first hit and every trade. tap it for a moment right after landing a hit (it resets the sprint
         // like a W-tap), and only hold it while they are comboing us and we can't hit back (halves their damage)
         val now = System.currentTimeMillis()
-        // no block right around our own swings: the hit has to go out with the block released (like a real client),
-        // and no block tap after our hits (that was a sprint reset, removed)
-        val swinging = now - Mouse.attackIntentAt < 150
-        // block hit: a short block right after our hit lands (in the gap before the next swing), while they are in
-        // reach and swinging back, so their trade hit lands on the block. the next click lets go of it and swings
-        val oppB = DuckDueller.bot?.opponent()
-        val blockHit = now - lastSwordHit in 20..80 && oppB != null &&
-                (oppB.isSwingInProgress || OpponentModel.swungRecently(250)) && opponentAimedAtUs()
+        val afterOurHit = now - lastSwordHit < 70
         val tanking = beingComboed && me.hurtTime > 0 && distance <= 3.5f
         // guarding: standing our ground without an advantage while they swing at us from in reach. a sword block
         // halves melee damage, and since the bot is standing anyway the slow walk while blocking costs little
@@ -478,7 +471,7 @@ object Tactics {
         val theySwing = opp != null && (opp.isSwingInProgress || OpponentModel.swungRecently(200))
         // with high ping their swing shows up too late to block in time: guard as soon as they are in reach and aimed
         val guarding = now < passiveContactUntil && distance <= 3.6f && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && (blockHit || (!swinging && (tanking || guarding)))
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && (afterOurHit || tanking || guarding)
         Mouse.setBlocking(want)
     }
 
