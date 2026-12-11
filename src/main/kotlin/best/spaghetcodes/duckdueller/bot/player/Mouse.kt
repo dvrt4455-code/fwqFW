@@ -89,6 +89,7 @@ object Mouse {
     // set every tick by the rod gate while the bot is rodding: aim at the hook's solution all the time (pitched up
     // for the arc, leading where they run) instead of at their body, so a cast never has to snap the camera up
     @Volatile var rodPreAim = false
+    private var wrongItemSince = 0L
     // the rod aim point is smoothed: a strafe flip or a jump in the lead moves it over a few ticks, not at once
     private var rodSmYaw = 0f
     private var rodSmPitch = 0f
@@ -398,6 +399,20 @@ object Mouse {
                 blockKey = false
                 KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, false)
             }
+        }
+        // the rod / bow flags with neither in hand for more than 3 ticks: they are stale, clear them (a cast selects the
+        // rod within ~30ms of setting them, so this never cuts a real one short)
+        val heldNow = DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+        if ((rodAiming || _usingProjectile) && heldNow.contains("sword") && !_usingPotion) {
+            if (wrongItemSince == 0L) wrongItemSince = System.currentTimeMillis()
+            else if (System.currentTimeMillis() - wrongItemSince > 150) {
+                rodAiming = false
+                _usingProjectile = false
+                rodPreAim = false
+                wrongItemSince = 0L
+            }
+        } else {
+            wrongItemSince = 0L
         }
         // failsafe: a projectile flag that never got cleared would stop the bot from swinging for the rest of the fight
         if (rodAiming || _usingProjectile) {

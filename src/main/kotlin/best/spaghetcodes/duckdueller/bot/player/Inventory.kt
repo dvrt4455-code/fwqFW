@@ -38,6 +38,17 @@ object Inventory {
                         if (!wasRod && _item.contains("rod")) lastSelectedRodAt = System.currentTimeMillis()
                     }
                     inv.currentItem = i
+                    // switching to anything but the rod or the bow ends any rod / bow aiming: the flags used to stay
+                    // on for up to half a second with the sword in hand (aiming up for a hook, not swinging)
+                    if (_item.contains("sword") && (Mouse.rodAiming || Mouse.isUsingProjectile())) {
+                        Mouse.rodAiming = false
+                        Mouse.setUsingProjectile(false)
+                        Mouse.rodPreAim = false
+                        // a cast that hadn't gone out yet is cancelled with it (it would come back and throw blind)
+                        if (System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast > 300) {
+                            best.spaghetcodes.duckdueller.bot.features.Adaptive.nextRodSeq()
+                        }
+                    }
                     return true
                 }
             }
