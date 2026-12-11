@@ -345,7 +345,7 @@ interface Rod {
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
         // the rod goes out at any range a hook can reach (about 15 blocks), every time it's ready: rod first, always
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast(), 15f) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast(), 15f) && !Tactics.inMelee && !Tactics.saveRodForEngage(rawDistance) && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true
@@ -377,16 +377,24 @@ interface Rod {
             return true
         }
 
-        if (!hasRod || !Tactics.engageArmed || combo >= 2 || opponentCombo >= 2) return false
-        if (player.fishEntity != null || Mouse.isUsingProjectile() || Mouse.rClickDown || Mouse.isUsingPotion()) return false
-        if (Tactics.underAttack(rawDistance)) return false
-
+        if (!hasRod || !Tactics.engageArmed || Tactics.inCombo(combo) || opponentCombo >= 2) return false
+        if (Mouse.isUsingPotion() || Tactics.underAttack(rawDistance)) return false
+        if (!Tactics.opponentComing()) return false
         val closing = OpponentModel.closingRate()
-        val coming = closing > 0.06 || OpponentModel.approachSpeed() > 0.1
-        if (!coming) return false
         val trigger = Tactics.engageRodTrigger(closing)
+        if (rawDistance > trigger || rawDistance < Tactics.MIN_CAST_RANGE + 0.8f) return false
 
-        if (rawDistance <= trigger && rawDistance >= Tactics.MIN_CAST_RANGE + 0.8f) {
+        // this is the cast that matters. a bow being drawn is let go of, and an older hook from a long cast is
+        // dropped (switching off the rod for a tick), so the engage cast can go out right after
+        if (Mouse.rClickDown && !Mouse.rodAiming) Mouse.rClickUp()
+        if (Mouse.isUsingProjectile() && !Mouse.rodAiming) Mouse.setUsingProjectile(false)
+        if (player.fishEntity != null) {
+            if (now - Adaptive.lastRodCast > 150) dropStaleHook()
+            return false // armed stays on, the cast goes out on the next tick
+        }
+        if (Mouse.rodAiming || now - Mouse.lastRClickAt < 200) return false
+
+        run {
             Tactics.engageArmed = false
             DebugLog.event("ENGAGE rod at ${"%.2f".format(rawDistance)} closing=${"%.2f".format(closing)} trigger=${"%.2f".format(trigger)}")
             useRod()

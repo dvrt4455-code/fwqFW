@@ -208,7 +208,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
 
             if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) ||
                 (distance in 16.0..28.0 && shotsFired < maxArrows && !Tactics.underAttack(distance))) {
-                if (distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows) {
+                if (distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows && Tactics.bowAllowed(distance)) {
                     clear = true
                     useBow(distance, fun () {
                         shotsFired++

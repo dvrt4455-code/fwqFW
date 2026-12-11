@@ -68,6 +68,29 @@ object Tactics {
      */
     fun engageRodTrigger(closing: Double): Float = (3.6 + closing * 6.0).toFloat().coerceIn(4.2f, 7.0f)
 
+    /** the opponent is running in at us: an engagement is about to happen */
+    fun opponentComing(): Boolean = OpponentModel.closingRate() > 0.06 || OpponentModel.approachSpeed() > 0.1
+
+    /**
+     * Keep the rod ready for the engage cast: while they run in and are a few blocks outside the engage distance, no
+     * long cast goes out (a hook still in the air or the 200 ms use delay would make the bot miss the one cast that
+     * matters, the one just before they reach sword range).
+     */
+    fun saveRodForEngage(rawDistance: Float): Boolean {
+        if (!engageArmed || !opponentComing()) return false
+        val trigger = engageRodTrigger(OpponentModel.closingRate())
+        return rawDistance > trigger && rawDistance < trigger + 4.0f
+    }
+
+    /**
+     * The bow only when it can't cost the opening: they are out beyond what a rod reaches and not running at us, or
+     * they are running away. A draw takes a second and nothing else can be used during it, so drawing while they
+     * come in hands them the first hit.
+     */
+    fun bowAllowed(distance: Float): Boolean =
+        (distance >= 18f && OpponentModel.approachSpeed() < 0.15 && OpponentModel.closingRate() < 0.15) ||
+            (OpponentModel.fleeing && distance >= 12f)
+
     // ---------- backing up for space ----------
 
     private var backupUntil = 0L
@@ -158,7 +181,13 @@ object Tactics {
     fun blockHitTick(me: EntityPlayer, distance: Float) {
         val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val busy = Mouse.isUsingProjectile() || Mouse.rodAiming || Mouse.rClickDown || Mouse.isUsingPotion()
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.5f
+        // a block hit is a tap, not a hold: holding block in 1.8.9 slows you to a crawl and drops your sprint, so you
+        // lose every first hit and every trade. tap it for a moment right after landing a hit (it resets the sprint
+        // like a W-tap), and only hold it while they are comboing us and we can't hit back (halves their damage)
+        val now = System.currentTimeMillis()
+        val afterOurHit = now - lastSwordHit < 70
+        val tanking = beingComboed && me.hurtTime > 0 && distance <= 3.5f
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.5f && (afterOurHit || tanking)
         Mouse.setBlocking(want)
     }
 
