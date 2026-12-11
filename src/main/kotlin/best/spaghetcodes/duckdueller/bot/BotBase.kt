@@ -321,6 +321,9 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 ticksSinceGameStart++
                 if (ticksSinceGameStart / 20 > (DuckDueller.config?.rqNoGame ?: 30)) {
                     ticksSinceGameStart = 0
+                    // a stale "game is full" flag must not keep the bot out of the queue for ever
+                    StateManager.gameFull = false
+                    ChatUtils.info("Not in a game for a while, requeueing...")
                     joinGame()
                 }
             } else {
@@ -523,6 +526,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     private fun gameEnd() {
         if (toggled()) {
             // whatever goes wrong while cleaning up, the requeue below must still happen
+            ChatUtils.info("Game over, requeueing...")
             safely("game end") { onGameEnd() }
             safely("reset") { resetVars() }
 
@@ -709,6 +713,10 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun joinGame(second: Boolean = false) {
+        if (toggled() && (StateManager.state == StateManager.States.PLAYING || StateManager.gameFull)) {
+            // say why nothing happens, a silent skip looks exactly like a bot that forgot to requeue
+            ChatUtils.info("Requeue skipped (${if (StateManager.state == StateManager.States.PLAYING) "still marked as in a game" else "game marked full"})")
+        }
         if (toggled() && StateManager.state != StateManager.States.PLAYING && !StateManager.gameFull) {
             if (StateManager.state == StateManager.States.GAME) {
                 val paper = DuckDueller.config?.paperRequeue == true && Inventory.setInvItem("paper")
