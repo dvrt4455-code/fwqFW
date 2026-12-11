@@ -5,6 +5,7 @@ import best.spaghetcodes.duckdueller.bot.StateManager
 import best.spaghetcodes.duckdueller.utils.ChatUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import com.google.gson.Gson
+import net.minecraft.util.EnumChatFormatting
 import com.google.gson.reflect.TypeToken
 import net.minecraft.entity.player.EntityPlayer
 import java.io.File
@@ -27,10 +28,11 @@ object Adaptive {
 
     private val strafeMults = doubleArrayOf(0.6, 1.0, 1.6, 2.2)
     private val leadScales = doubleArrayOf(0.4, 0.7, 1.0)
-    private val rodRanges = doubleArrayOf(2.5, 3.5, 4.5) // distance the bot tries to hold while rodding
+    private val rodRanges = doubleArrayOf(3.5, 4.0, 4.5) // distance the bot tries to hold while rodding
+    private val styleWindows = longArrayOf(900L, 1500L, 3000L) // how long it fights with the sword after a rod hit
+    private val styleNames = arrayOf("rod-heavy", "balanced", "sword-heavy")
     private const val PRESSURE_ARMS = 2 // 0 = hang back and strafe, 1 = keep pressing W until in range
     private const val PRIOR_WEIGHT = 3.0
-    private const val EPSILON = 0.2
     private const val SEGMENT_TICKS = 100
 
     // rod cycle bookkeeping, shared with Rod
@@ -63,6 +65,9 @@ object Adaptive {
     private var leadArm = 1
     private var rangeArm = 1
     private var pressureArm = 1
+    private var styleArm = 1
+    private var fightCasts = 0
+    private var fightHits = 0
 
     private var castTicks = -1
     private var castHit = false
@@ -78,6 +83,25 @@ object Adaptive {
 
     @Synchronized
     fun isRetreating(): Boolean = retreating
+
+    /**
+     * How long the bot sticks to the sword after a close rod hit before it rods again (learned per opponent)
+     */
+    fun gateReleaseMs(): Long {
+        return if (enabled() && inFight) styleWindows[styleArm] else 1500L
+    }
+
+    /**
+     * One line about what the bot has learned against the current opponent, for the on screen display
+     */
+    fun hudLine(): String? {
+        if (!enabled() || !inFight) return null
+        val p = profile(if (currentName.isEmpty()) "*" else currentName)
+        val casts = p["gN"]!!.sum()
+        val hits = p["gS"]!!.sum()
+        val rate = if (casts > 0) (hits * 100 / casts).toInt() else 0
+        return "${EnumChatFormatting.AQUA}Learning: $currentName - rod $rate% (${casts.toInt()} casts), ${styleNames[styleArm]}, range ${rodRanges[rangeArm]}"
+    }
 
     /**
      * The distance the bot tries to hold while it is getting its rod hit in
@@ -147,12 +171,12 @@ object Adaptive {
         val opp = effectiveHp(opponent)
 
         if (!retreating) {
-            if (me <= 10.0 && opp - me >= 4.0 && me < opp * 0.7) {
+            if ((opp - me >= 5.0 && me <= 15.0) || (opp - me >= 3.0 && me <= 8.0)) {
                 retreating = true
                 ChatUtils.info("Lower health than the opponent, playing passive")
             }
         } else {
-            if (me >= 14.0 || me >= opp - 1.0) {
+            if (me >= 17.0 || opp - me < 1.5) {
                 retreating = false
                 retreatEnded = true
                 ChatUtils.info("Health is even again, back to normal")
@@ -215,12 +239,14 @@ object Adaptive {
         segTicks++
         if (segTicks >= SEGMENT_TICKS) {
             record("sN", "sS", strafeArm, segDealt - segTaken)
+            record("yN", "yS", styleArm, segDealt - segTaken)
             fightDealt += segDealt
             fightTaken += segTaken
             segDealt = 0.0
             segTaken = 0.0
             segTicks = 0
             strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
+            styleArm = pick("yN", "yS", styleWindows.size, 0.0)
         }
 
         // score the rod lead once we know whether the hook connected
@@ -237,6 +263,8 @@ object Adaptive {
             }
             if (castHit || castTicks >= 18) {
                 val reward = if (castHit) 1.0 else 0.0
+                fightCasts++
+                if (castHit) fightHits++
                 record("lN", "lH", leadArm, reward)
                 record("gN", "gS", rangeArm, reward)
                 record("pN", "pS", pressureArm, reward)
@@ -263,23 +291,28 @@ object Adaptive {
         castTicks = -1
         lastLatSign = 0
         flips = 0
+        fightCasts = 0
+        fightHits = 0
         strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
+        styleArm = pick("yN", "yS", styleWindows.size, 0.0)
         leadArm = pick("lN", "lH", leadScales.size, 0.5)
         rangeArm = pick("gN", "gS", rodRanges.size, 0.5)
         pressureArm = pick("pN", "pS", PRESSURE_ARMS, 0.5)
-        ChatUtils.info("Adaptive: strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"}")
+        ChatUtils.info("Adaptive vs $currentName: ${styleNames[styleArm]}, strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"} (exploring ${(epsilon() * 100).toInt()}% of the time)")
     }
 
     private fun endFight() {
         if (segTicks >= 40) {
             record("sN", "sS", strafeArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
+            record("yN", "yS", styleArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
             fightDealt += segDealt
             fightTaken += segTaken
         }
         inFight = false
         castTicks = -1
         save()
-        ChatUtils.info("Adaptive: fight over (dealt ${"%.1f".format(fightDealt)}, took ${"%.1f".format(fightTaken)})")
+        val rate = if (fightCasts > 0) fightHits * 100 / fightCasts else 0
+        ChatUtils.info("Adaptive: fight over (dealt ${"%.1f".format(fightDealt)}, took ${"%.1f".format(fightTaken)}, rod hits $fightHits/$fightCasts = $rate%)")
     }
 
     // ---------- learning ----------
@@ -294,7 +327,9 @@ object Adaptive {
                 "gN" to DoubleArray(rodRanges.size),
                 "gS" to DoubleArray(rodRanges.size),
                 "pN" to DoubleArray(PRESSURE_ARMS),
-                "pS" to DoubleArray(PRESSURE_ARMS)
+                "pS" to DoubleArray(PRESSURE_ARMS),
+                "yN" to DoubleArray(styleWindows.size),
+                "yS" to DoubleArray(styleWindows.size)
             )
         }
     }
@@ -312,8 +347,17 @@ object Adaptive {
      * Epsilon-greedy choice. An arm's value is its mean reward against this opponent, blended with its mean reward
      * against everyone (worth PRIOR_WEIGHT samples) so sparse data doesn't swing the choice too hard.
      */
+    /**
+     * How often it tries something other than its current best. High while it knows little, it settles down as
+     * it collects fights.
+     */
+    private fun epsilon(): Double {
+        val n = profile("*")["sN"]?.sum() ?: 0.0
+        return (0.30 - 0.004 * n).coerceIn(0.08, 0.30)
+    }
+
     private fun pick(nKey: String, sKey: String, size: Int, default: Double): Int {
-        if (RandomUtils.randomDoubleInRange(0.0, 1.0) < EPSILON) {
+        if (RandomUtils.randomDoubleInRange(0.0, 1.0) < epsilon()) {
             return RandomUtils.randomIntInRange(0, size - 1)
         }
         val p = profile(if (currentName.isEmpty()) "*" else currentName)
@@ -339,7 +383,8 @@ object Adaptive {
         return v["sN"]?.size == strafeMults.size && v["sS"]?.size == strafeMults.size &&
                 v["lN"]?.size == leadScales.size && v["lH"]?.size == leadScales.size &&
                 v["gN"]?.size == rodRanges.size && v["gS"]?.size == rodRanges.size &&
-                v["pN"]?.size == PRESSURE_ARMS && v["pS"]?.size == PRESSURE_ARMS
+                v["pN"]?.size == PRESSURE_ARMS && v["pS"]?.size == PRESSURE_ARMS &&
+                v["yN"]?.size == styleWindows.size && v["yS"]?.size == styleWindows.size
     }
 
     /**
@@ -351,6 +396,8 @@ object Adaptive {
         if (v["gS"] == null) v["gS"] = DoubleArray(rodRanges.size)
         if (v["pN"] == null) v["pN"] = DoubleArray(PRESSURE_ARMS)
         if (v["pS"] == null) v["pS"] = DoubleArray(PRESSURE_ARMS)
+        if (v["yN"] == null) v["yN"] = DoubleArray(styleWindows.size)
+        if (v["yS"] == null) v["yS"] = DoubleArray(styleWindows.size)
     }
 
     private fun loadIfNeeded() {

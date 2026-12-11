@@ -5,7 +5,11 @@ import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.TimeUtils
+import best.spaghetcodes.duckdueller.utils.WorldUtils
+import net.minecraft.util.MathHelper
 import net.minecraft.entity.player.EntityPlayer
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -24,7 +28,10 @@ object Tactics {
     @Volatile var lastRodHit = 0L
     @Volatile var lastCloseRodHit = 0L
     @Volatile var lastSwordHit = 0L
-    private const val CLOSE_HIT_DISTANCE = 5.0f
+    private const val CLOSE_HIT_DISTANCE = 5.5f
+
+    // inside this distance a sword hit is possible, no need to rod first
+    private const val SWORD_RANGE = 3.2f
 
     // ---------- rod hit gate ----------
 
@@ -154,9 +161,14 @@ object Tactics {
             gateSince = 0L
             return false
         }
-        // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment, if they get away
-        // from the combo the gate comes back and the bot rods again
-        if (now - lastCloseRodHit < 2500 || (combo >= 1 && distance < 4.5f)) {
+        // clear sword range: just fight
+        if (distance <= SWORD_RANGE) {
+            gateSince = 0L
+            return false
+        }
+        // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
+        // learned), if they get away from the combo the gate comes back and the bot rods again
+        if (now - lastCloseRodHit < Adaptive.gateReleaseMs() || (combo >= 1 && distance < 4.5f)) {
             gateSince = 0L
             return false
         }
@@ -178,6 +190,34 @@ object Tactics {
             return false
         }
         return true
+    }
+
+    // ---------- movement awareness ----------
+
+    /**
+     * Which way to strafe to stay away from an edge: 1 = go right (there is an edge on the left), -1 = go left,
+     * 0 = no edge close by
+     */
+    fun edgeBias(): Int {
+        val p = DuckDueller.mc.thePlayer ?: return 0
+        if (DuckDueller.mc.theWorld == null) return 0
+        return try {
+            val left = WorldUtils.airOnLeft(p, 2f)
+            val right = WorldUtils.airOnRight(p, 2f)
+            if (left && !right) 1 else if (right && !left) -1 else 0
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    /**
+     * Is the opponent looking at us right now? Then changing direction quickly matters more.
+     */
+    fun opponentAimedAtUs(): Boolean {
+        val p = DuckDueller.mc.thePlayer ?: return false
+        val o = DuckDueller.bot?.opponent() ?: return false
+        val want = Math.toDegrees(atan2(p.posZ - o.posZ, p.posX - o.posX)) - 90.0
+        return abs(MathHelper.wrapAngleTo180_double(want - o.rotationYaw)) < 12.0
     }
 
     // ---------- jumping ----------

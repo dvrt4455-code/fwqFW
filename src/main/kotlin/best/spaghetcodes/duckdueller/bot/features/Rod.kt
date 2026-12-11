@@ -101,16 +101,17 @@ interface Rod {
         val closeIn = if (Adaptive.rodPressure()) range else range + 0.5f
         Movement.stopBackward()
         if (distance > closeIn) {
-            // not in rod range yet, walk up
+            // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
             Movement.startForward()
+            if (distance < closeIn + 10f) {
+                Combat.startRandomStrafe(300, 800)
+            } else {
+                Combat.stopRandomStrafe()
+            }
         } else {
             // in range: let go of W and move with A and D only, the rod does the work
             Movement.stopForward()
-            Combat.startRandomStrafe(250, 700)
-        }
-
-        if (distance > closeIn + 2f) {
-            Combat.stopRandomStrafe()
+            Combat.startRandomStrafe(200, 600)
         }
 
         if (distance > range + 4f && !Mouse.isUsingProjectile()) {

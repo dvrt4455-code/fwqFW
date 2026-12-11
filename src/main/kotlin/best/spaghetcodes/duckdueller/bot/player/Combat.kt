@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 
@@ -64,18 +65,36 @@ object Combat {
     private fun randomStrafeFunc() {
         if (randomStrafe) {
             var delay = nextStrafeDelay()
-            if (RandomUtils.randomIntInRange(1, 100) <= 15) {
-                // occasional hesitation: stop strafing for a moment, then pick a fresh direction
-                Movement.clearLeftRight()
-                delay = RandomUtils.randomIntInRange(150, 400)
-            } else if (!(Movement.left() || Movement.right())) {
-                if (RandomUtils.randomBool()) {
-                    Movement.startLeft()
-                } else {
+            val bias = Tactics.edgeBias()
+            val aimed = Tactics.opponentAimedAtUs()
+
+            if (bias != 0) {
+                // close to an edge: strafe away from it
+                if (bias > 0) {
+                    Movement.stopLeft()
                     Movement.startRight()
+                } else {
+                    Movement.stopRight()
+                    Movement.startLeft()
                 }
+                delay = minOf(delay, 450)
             } else {
-                Movement.swapLeftRight()
+                // when they are aiming at us, change direction faster and never stand still
+                if (aimed) delay = (delay * 0.65).toInt().coerceAtLeast(120)
+
+                if (!aimed && RandomUtils.randomIntInRange(1, 100) <= 15) {
+                    // occasional hesitation: stop strafing for a moment, then pick a fresh direction
+                    Movement.clearLeftRight()
+                    delay = RandomUtils.randomIntInRange(150, 400)
+                } else if (!(Movement.left() || Movement.right())) {
+                    if (RandomUtils.randomBool()) {
+                        Movement.startLeft()
+                    } else {
+                        Movement.startRight()
+                    }
+                } else {
+                    Movement.swapLeftRight()
+                }
             }
             TimeUtils.setTimeout(this::randomStrafeFunc, delay)
         }

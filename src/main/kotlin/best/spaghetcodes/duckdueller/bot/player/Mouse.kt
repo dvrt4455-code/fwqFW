@@ -31,6 +31,9 @@ object Mouse {
 
     private var leftClickDur = 0
 
+    // since when a projectile / rod aim flag has been set, for the failsafe in onTick
+    private var busySince = 0L
+
     private var lastLeftClick = 0L
 
     private var runningRotations: FloatArray? = null
@@ -200,6 +203,20 @@ object Mouse {
 
     @SubscribeEvent
     fun onTick(ev: TickEvent.ClientTickEvent) {
+        // failsafe: a projectile flag that never got cleared would stop the bot from swinging for the rest of the fight
+        if (rodAiming || _usingProjectile) {
+            val t = System.currentTimeMillis()
+            if (busySince == 0L) {
+                busySince = t
+            } else if (t - busySince > 3500) {
+                rodAiming = false
+                _usingProjectile = false
+                busySince = 0L
+            }
+        } else {
+            busySince = 0L
+        }
+
         if (DuckDueller.mc.thePlayer != null && DuckDueller.bot?.toggled() == true) {
             if (leftAC) {
                 leftACFunc()

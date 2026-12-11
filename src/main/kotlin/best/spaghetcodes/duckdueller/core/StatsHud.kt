@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.core
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.Session
+import best.spaghetcodes.duckdueller.bot.features.Adaptive
 import net.minecraftforge.client.event.RenderGameOverlayEvent
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 
@@ -20,7 +21,9 @@ object StatsHud {
         if (mc.thePlayer == null || mc.gameSettings.showDebugInfo) return
 
         var y = 4f
-        for (line in Session.hudLines()) {
+        val lines = ArrayList(Session.hudLines())
+        Adaptive.hudLine()?.let { lines.add(it) }
+        for (line in lines) {
             mc.fontRendererObj.drawStringWithShadow(line, 4f, y, 0xFFFFFF)
             y += 10f
         }
