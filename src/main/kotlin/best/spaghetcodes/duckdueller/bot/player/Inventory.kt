@@ -18,6 +18,9 @@ object Inventory {
         // never switch off the rod while our hook may still be flying on the server (that deletes it): whatever part
         // of the bot asks. only a hit on us overrides it (then the sword matters more than the hook)
         val p = DuckDueller.mc.thePlayer
+        // no item switch in the first 3 ticks of a knockback: like a swing then, it is what the server lags us back
+        // for (logs: lag backs one ping after a switch / cast on the knockback tick). a tick later is fine
+        if (p != null && p.hurtTime >= 8) return false
         if (p != null && _item.contains("sword") && Mouse.rodAiming && p.hurtTime == 0 &&
             System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast > 300) {
             return false // a cast is being set up right now: whoever wants the sword waits for it (or aborts it)

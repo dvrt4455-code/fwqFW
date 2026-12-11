@@ -47,6 +47,7 @@ interface Rod {
         // hand for 150 ms (so the server has dropped that hook). selecting the rod early and then having the throw
         // refused is what made the hotbar flicker rod / sword / rod
         if (!readyToPickUpRod()) return
+        if (player.hurtTime >= 8) return // never start a cast on the knockback tick (lag back)
         val seq = Adaptive.nextRodSeq()
         DebugLog.event("useRod #$seq")
         Mouse.stopLeftAC()
@@ -93,6 +94,12 @@ interface Rod {
                             return@whenClickReady
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)
+                        if ((mc_.thePlayer?.hurtTime ?: 0) >= 8) {
+                            // knocked back this very moment: a click now is what got us lagged back. drop this cast
+                            DebugLog.event("cast cancelled: knockback tick")
+                            Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
+                            return@whenClickReady
+                        }
                         if (mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("rod") != true) {
                             // (a cast "sent" without the rod in hand used to lock the rod for the rest of the game)
                             DebugLog.event("cast cancelled: the rod isn't in hand")
