@@ -904,6 +904,8 @@ object Tactics {
         engageSeq = -1
         OpponentModel.reset()
         ArrowDodge.reset()
+        openedWithRod = false
+        apartSince = 0L
         dodgeUntil = 0L
         dodging = false
         forceJumpUntil = 0L
@@ -971,8 +973,12 @@ object Tactics {
         missStreak = 0
         fightUntil = 0L
         lastRodHit = now
-        if (distance <= CLOSE_HIT_DISTANCE) {
+        // "close" is measured from how far a sword hit really lands on this server: with lag our hits land from 5-6
+        // blocks as we see it, so a rod hit from there is one we can follow up
+        if (distance <= maxOf(CLOSE_HIT_DISTANCE, ourReach() + 1.2f).coerceAtMost(6.5f)) {
             lastCloseRodHit = now
+            openedWithRod = true
+            DebugLog.event("rod knockback landed at ${"%.2f".format(distance)}: fight is open")
             // the advantage is now: sword out right away (it drops the hook too) so the charge starts this tick
             DuckDueller.mc.addScheduledTask {
                 val me = DuckDueller.mc.thePlayer
@@ -1057,7 +1063,7 @@ object Tactics {
             } else {
                 openingGoneSince = 0L
             }
-        } else if (why.isNotEmpty() && now >= rodBackOffUntil && !inDisadvantage()) {
+        } else if (why.isNotEmpty() && now >= rodBackOffUntil && !inDisadvantage() && !behindOnHp()) {
             rodPressStart = now
             rodPressUntil = now + 1800
             rodPressWhy = why
@@ -1330,6 +1336,37 @@ object Tactics {
         return big && !inDisadvantage() && opponentComboNow < 1
     }
 
+    // ---------- rod first ----------
+    // the current fight was opened by our rod knockback. until that has happened the bot doesn't attack: it rods and
+    // holds its distance (it still hits back if they come into its reach). the fight counts as over, and the next one
+    // needs its own rod hit, once they have been out of range for a moment or once they turn it around on us
+    @Volatile var openedWithRod = false
+    private var apartSince = 0L
+
+    fun engagementTick(rawDistance: Float) {
+        val now = System.currentTimeMillis()
+        if (rawDistance > theirReach() + 2.5f) {
+            if (apartSince == 0L) apartSince = now
+            if (openedWithRod && now - apartSince > 700) {
+                openedWithRod = false
+                DebugLog.event("fight over (apart): next one needs a rod hit first")
+            }
+        } else {
+            apartSince = 0L
+        }
+        if (openedWithRod && beingComboed) {
+            openedWithRod = false
+            DebugLog.event("they turned it around: back to rod first")
+        }
+    }
+
+    /** we have less health than them (by a heart or more): play it even safer */
+    fun behindOnHp(): Boolean {
+        val me = DuckDueller.mc.thePlayer ?: return false
+        val opp = DuckDueller.bot?.opponent() ?: return false
+        return me.health + me.absorptionAmount < opp.health + opp.absorptionAmount - 2f
+    }
+
     fun mayPush(distance: Float, combo: Int): Boolean {
         val now = System.currentTimeMillis()
         if (hitAndBackActive(distance)) return false
@@ -1339,6 +1376,9 @@ object Tactics {
         // low on health: no pressing on just because we hit last, only a rod hit we can use sends us in
         val me = DuckDueller.mc.thePlayer
         if (me != null && me.health + me.absorptionAmount <= 8f) return false
+        // keep a combo going only in a fight our rod opened, and never when we are behind on health (then only a
+        // fresh rod hit sends us in)
+        if (!openedWithRod || behindOnHp()) return false
         return combo >= 1 && now - lastSwordHit < 700 && lastSwordHit > lastHitTaken
     }
 
@@ -1386,7 +1426,9 @@ object Tactics {
         // a big health lead: inside 5 blocks go for it with the sword (outside that the rod keeps going)
         if (bigHpLead() && distance < 5.0f) return off("big health lead, going in")
         // a sword combo is running: keep it going, the rod would only break it
-        if (inCombo(combo) && distance < 6f) return off("in a combo")
+        // (only in a fight our rod opened: a combo that started without one goes back to the rod, which gives the
+        // rod knockback first and then the bot goes in)
+        if (inCombo(combo) && distance < 6f && openedWithRod) return off("in a combo")
         // rod first, always: no going in on anything but a rod hit. the only exception is an opening where they
         // can't fight back at all (drawing a bow / eating right in front of us), and even then only point blank
         // they are comboing us right on top of us: hit back. once we are knocked out of reach, the rod is the combo breaker

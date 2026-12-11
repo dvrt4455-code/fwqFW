@@ -257,6 +257,7 @@ interface Rod {
         // sword range is decided on where they really are: the old predicted distance called a sprinting opponent
         // "in melee" from about 6 blocks out, which stopped the rod and sent the bot in with W and no advantage
         Tactics.updateMelee(rawDistance)
+        Tactics.engagementTick(rawDistance)
         Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
@@ -454,7 +455,7 @@ interface Rod {
         // so a fixed 5.5-8.5 had the bot rodding from inside their reach and taking hits for every cast
         val reach = Tactics.theirReach()
         val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) maxOf(6.5f, reach + 2.4f)
-            else if (pressing) reach + 0.6f else maxOf(5.5f, reach + 1.8f)
+            else if (pressing) reach + 0.6f else maxOf(5.5f, reach + 1.8f) + (if (Tactics.behindOnHp()) 1.0f else 0f)
         val holdMax = if (pressing) reach + 0.4f else maxOf(8.5f, reach + 4.2f)
         if (rawDistance > holdMax + 1f) {
             Movement.stopBackward()
