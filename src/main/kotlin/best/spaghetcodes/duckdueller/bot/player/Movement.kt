@@ -39,10 +39,6 @@ object Movement {
             if (backward) stopBackward()
             return
         }
-        if (Tactics.inSwordExchange() && !Tactics.sTapping()) {
-            if (backward) stopBackward()
-            return
-        }
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindBack.keyCode, true)

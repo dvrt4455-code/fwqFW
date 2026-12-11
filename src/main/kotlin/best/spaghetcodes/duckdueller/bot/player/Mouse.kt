@@ -146,7 +146,7 @@ object Mouse {
             }
         }
         // still getting the rod hit in, or playing passive: only swing when they are actually in reach
-        if (Adaptive.isRetreating() || Tactics.gateSince != 0L) {
+        if (best.spaghetcodes.duckdueller.bot.features.Brain.rodding()) {
             val opp = DuckDueller.bot?.opponent()
             if (opp == null || EntityUtils.getDistanceNoY(player, opp) > Tactics.SWING_RANGE) return true
         }
@@ -168,7 +168,7 @@ object Mouse {
             _usingProjectile -> "projectile flag"
             _usingPotion -> "potion flag"
             n.contains("rod") || n.contains("bow") || n.contains("pearl") || n.contains("potion") || n.contains("apple") -> "holding $held"
-            (Adaptive.isRetreating() || Tactics.gateSince != 0L) && d > Tactics.SWING_RANGE -> "out of reach (gate)"
+            best.spaghetcodes.duckdueller.bot.features.Brain.rodding() && d > Tactics.SWING_RANGE -> "out of reach (rodding)"
             !leftAC -> "auto clicker off"
             else -> "swinging"
         }

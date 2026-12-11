@@ -924,6 +924,7 @@ object Tactics {
         engageSeq = -1
         OpponentModel.reset()
         ArrowDodge.reset()
+        Brain.reset()
         openedWithRod = false
         apartSince = 0L
         leadBias = 0.0; sideBias = 0.0; vertBias = 0.0; radBias = 0.0

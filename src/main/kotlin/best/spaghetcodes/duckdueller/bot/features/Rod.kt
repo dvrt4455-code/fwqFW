@@ -77,7 +77,7 @@ interface Rod {
                             TimeUtils.setTimeout(fun () {
                                 if (seq == Adaptive.rodSeq) {
                                     Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
-                                    if (StateManager.state == StateManager.States.PLAYING && (Tactics.gateSince != 0L || Tactics.passiveOn) &&
+                                    if (StateManager.state == StateManager.States.PLAYING && Brain.rodding() &&
                                         !opponentInMelee() && mc_.thePlayer?.fishEntity == null) useRod()
                                 }
                             }, 170) // after the sword has been held long enough for the server to drop the hook
@@ -240,10 +240,8 @@ interface Rod {
         // passive mode (low health) casts without the gate: there, being close is the point (a close rod hit), so only
         // being comboed stops a cast. checking the gate there aborted every cast and flickered rod/sword all match
         if (System.currentTimeMillis() < Tactics.deliberateCastUntil) return me.hurtTime >= 8
-        if (Tactics.passiveOn) return Tactics.underAttack(d)
-        // an engage rod goes out on purpose as they run in: only an actual hit on us from right there cancels it
-        if (System.currentTimeMillis() < Tactics.engageCastUntil) return Tactics.underAttack(d) && d < 3.0f
-        return Tactics.gateSince == 0L || Tactics.underAttack(d) || Tactics.inMelee
+        // the plan has moved on to the sword (attack / defend), or we were just hit: no cast now
+        return Brain.plan == Brain.Plan.ATTACK || Brain.plan == Brain.Plan.DEFEND || me.hurtTime >= 8
     }
 
     /**
@@ -275,6 +273,136 @@ interface Rod {
      * the rod connects, strafes with A and D, steps in or out with W and S only to stay in range, and rods.
      * Returns true while it is in control, the caller should skip its normal logic then.
      */
+    /**
+     * Carries out the plan [Brain] picked this tick. Returns false only for MELEE (no rod at all), where the bot's
+     * plain sword code runs instead.
+     */
+    fun planTick(player: EntityPlayer, rawDistance: Float, combo: Int, opponentCombo: Int): Boolean {
+        val opp = DuckDueller.bot?.opponent() ?: return false
+        Tactics.beingComboed = opponentCombo >= 2
+        val now = System.currentTimeMillis()
+        val held = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val plan = Brain.decide(player, opp, rawDistance)
+        if (plan == Brain.Plan.MELEE) return false
+
+        Mouse.startTracking()
+        Movement.startSprinting()
+        // a hook stuck out for no reason (nothing cast for a while): drop it, never stand there holding the rod
+        if (player.fishEntity != null && !Mouse.isUsingProjectile() && now - Adaptive.lastRodCast > 1500 && held.contains("rod")) dropStaleHook()
+
+        when (plan) {
+            Brain.Plan.ATTACK -> {
+                Mouse.rodPreAim = false
+                // a cast still being set up is dropped, a hook already flying is left to land (the switch waits for it)
+                if (Mouse.rodAiming && now - Adaptive.lastRodCast > 300) abortRodQuiet()
+                if (!held.contains("sword")) Inventory.setInvItem("sword")
+                val standingTarget = Tactics.openingNow() && Tactics.openingWhy == "standing still"
+                if (Tactics.hitAndBackActive(rawDistance) && !standingTarget) {
+                    // hit and back: our hit landed, step out of their reach while they are in our knockback
+                    Movement.stopForward()
+                    Movement.startBackward()
+                    Combat.startRandomStrafe(150, 350)
+                } else if (rawDistance > Tactics.ourReach()) {
+                    // charge: straight in, sprinting, timed jump for a crit on arrival
+                    Movement.stopBackward()
+                    Combat.stopRandomStrafe()
+                    Movement.clearLeftRight()
+                    Movement.startForward()
+                    if (Tactics.critJumpNow(player, rawDistance)) Tactics.jumpNow(RandomUtils.randomIntInRange(90, 130).toLong())
+                } else {
+                    // in reach: keep the pressure on, but don't run through them (spacing for the next hit)
+                    Movement.stopBackward()
+                    if (rawDistance < 1.2f || (rawDistance < 2.7f && combo >= 1)) Movement.stopForward() else Movement.startForward()
+                    Combat.startRandomStrafe(150, 350)
+                }
+                if (rawDistance <= maxOf(Tactics.SWING_RANGE, Tactics.ourReach() + 0.3f)) Mouse.startLeftAC() else Mouse.stopLeftAC()
+            }
+            Brain.Plan.COMBO_BREAK, Brain.Plan.ROD_FIRST -> {
+                Mouse.stopLeftAC()
+                Mouse.rodPreAim = true
+                // start the throw once; while it is being set up, let it finish (calling again would restart it)
+                if (!Mouse.rodAiming && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+                    if (plan == Brain.Plan.COMBO_BREAK) DebugLog.event("COMBO BREAKER rod at ${"%.2f".format(rawDistance)}")
+                    else DebugLog.event("ROD FIRST at ${"%.2f".format(rawDistance)}")
+                    Tactics.markDeliberateCast()
+                    Tactics.fastCastUntil = now + 400
+                    useRod()
+                } else if (Mouse.rodAiming) {
+                    Tactics.markDeliberateCast() // keep the pre-click check from cancelling it
+                }
+                Movement.stopForward()
+                Movement.stopJumping()
+                // and keep making space while it flies
+                if (rawDistance < Tactics.theirReach() + 2.0f) Movement.startBackward() else Movement.stopBackward()
+                Combat.startRandomStrafe(150, 350)
+            }
+            Brain.Plan.DEFEND -> {
+                Tactics.passiveContactUntil = now + 120 // lets the block hit guard their swings
+                Mouse.rodPreAim = false
+                if (Mouse.rodAiming && now - Adaptive.lastRodCast > 300) abortRodQuiet()
+                if (!held.contains("sword")) Inventory.setInvItem("sword")
+                Movement.stopForward()
+                Movement.stopJumping()
+                // being hit right now: hold ground and strafe out of their aim (walking backwards into a combo just
+                // takes the next hit too). otherwise back away toward rod range
+                val hitRecently = Tactics.underAttack(rawDistance) || now - Tactics.lastHitTaken < 600
+                if (hitRecently) Movement.stopBackward() else Movement.startBackward()
+                Combat.startRandomStrafe(150, 350)
+                val swingRange = if (hitRecently) Tactics.ourReach() + 0.6f else Tactics.ourReach() + 0.2f
+                if (rawDistance <= swingRange) Mouse.startLeftAC() else Mouse.stopLeftAC()
+            }
+            Brain.Plan.ROD -> rodPlay(player, opp, rawDistance)
+            Brain.Plan.MELEE -> return false
+        }
+        return true
+    }
+
+    /**
+     * Passive rod play: keep rod distance (from their real reach), strafe, back away when they come closer, walk up
+     * only from far away (or when pressing in on a rod opening), and throw the rod every time it's ready.
+     */
+    private fun rodPlay(player: EntityPlayer, opp: EntityPlayer, rawDistance: Float) {
+        val now = System.currentTimeMillis()
+        Mouse.stopLeftAC()
+        // the aim follows the hook's solution the whole time, so a cast never has to snap the camera
+        Mouse.rodPreAim = rawDistance > Tactics.MELEE_EXIT
+        Movement.stopJumping()
+
+        Tactics.rodPressTick(opp, rawDistance)
+        val pressing = Tactics.pressingForRod()
+        val reach = Tactics.theirReach()
+        val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) maxOf(6.5f, reach + 2.4f)
+            else if (pressing) reach + 0.6f else maxOf(5.5f, reach + 1.8f) + (if (Tactics.behindOnHp()) 1.0f else 0f)
+        val holdMax = if (pressing) reach + 0.4f else maxOf(8.5f, reach + 4.2f)
+        if (rawDistance > holdMax + 1f) {
+            Movement.stopBackward()
+            Movement.startForward()
+            Combat.startRandomStrafe(300, 800)
+        } else if (rawDistance < holdMin) {
+            Movement.stopForward()
+            Movement.startBackward()
+            Combat.startRandomStrafe(200, 500)
+        } else {
+            Movement.stopForward()
+            Movement.stopBackward()
+            Combat.startRandomStrafe(if (Tactics.inDisadvantage()) 150 else 200, if (Tactics.inDisadvantage()) 400 else 600)
+        }
+
+        // rod every time it's ready, anywhere a hook reaches
+        if (rawDistance <= 15f && rawDistance >= 1.3f && Tactics.safeToCast(player, rawDistance) &&
+            !Mouse.isUsingProjectile() && !Mouse.rClickDown && now - Adaptive.lastRodCast > 100) {
+            useRod()
+        }
+    }
+
+    /** drop a cast that is being set up, without the sword lock and auto click abortRod adds */
+    private fun abortRodQuiet() {
+        Adaptive.nextRodSeq()
+        Mouse.setUsingProjectile(false)
+        Mouse.rodAiming = false
+        if (Mouse.rClickDown) Mouse.rClickUp()
+    }
+
     fun rodGateTick(player: EntityPlayer, rawDistance: Float, combo: Int, opponentCombo: Int): Boolean {
         // a sprinting opponent closes a block in the time a cast takes, so judge by where he will be in a moment
         val distance = OpponentModel.effectiveDistance(rawDistance)

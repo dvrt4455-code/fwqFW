@@ -138,56 +138,17 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 return
             }
 
-            if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
+            // long range arrows while rodding (far out, they aren't coming at us)
+            if (best.spaghetcodes.duckdueller.bot.features.Brain.rodding() && distance in 18f..28f && shotsFired < maxArrows &&
+                !Mouse.isUsingProjectile() && !Mouse.rClickDown && Tactics.bowAllowed(distance) &&
+                Inventory.countHotbar("bow") > 0 && Inventory.countAll("arrow") > 0) {
+                useBow(distance, fun () { shotsFired++ })
                 return
             }
 
-            // don't walk into melee without a rod hit first: hold rod range, strafe and rod until one lands
-            if (rodGateTick(mc.thePlayer, distance, combo, opponentCombo)) {
-                return
-            }
-
-            // they are off balance after a rod hit: charge in, hop for speed, swing as soon as they are in reach
-            // passive: no pressing in without an advantage. contact without one is answered standing still,
-            // strafing against their aim and swinging as they step into reach
-            if (!Tactics.mayPush(distance, combo) && !Mouse.isUsingProjectile()) {
-                // PASSIVE: no advantage yet (no rod hit, no big health lead). never walk into them: rod whenever the rod
-                // can go, back away toward rod range, strafe, and only swing to defend when they are in our reach
-                Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
-                Mouse.startTracking()
-                Movement.stopJumping()
-                Movement.stopForward()
-                val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
-                if (Tactics.closeRodReady(mc.thePlayer, distance)) {
-                    Mouse.stopLeftAC()
-                    DebugLog.event("close rod at ${"%.2f".format(distance)}: no rod hit yet")
-                    Tactics.markDeliberateCast()
-                    useRod()
-                    if (distance < Tactics.theirReach() + 2.0f) Movement.startBackward()
-                    Combat.startRandomStrafe(150, 350)
-                    return
-                }
-                // back away to rod range. S is slower than their sprint, but every step plus every rod buys space,
-                // and standing in their reach without an advantage is the worst option
-                if (distance < Tactics.theirReach() + 2.0f) Movement.startBackward() else Movement.stopBackward()
-                Combat.startRandomStrafe(150, 350)
-                if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
-                val hitBack = Tactics.underAttack(distance) || System.currentTimeMillis() - Tactics.lastHitTaken < 1500
-                val swingRange = if (hitBack) Tactics.ourReach() + 0.6f else Tactics.ourReach()
-                if (distance <= swingRange && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
-                return
-            }
-
-            if (Tactics.chargeNow(distance) && !Mouse.isUsingProjectile() &&
-                mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
-                Mouse.startTracking()
-                Combat.stopRandomStrafe()
-                Movement.startSprinting()
-                Movement.stopBackward()
-                if (!tapping) Movement.startForward()
-                // time the jump so we are falling as we get there: a critical hit, and the fastest way in
-                if (Tactics.critJumpNow(mc.thePlayer, distance)) Tactics.jumpNow(RandomUtils.randomIntInRange(90, 130).toLong())
-                if (distance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
+            // ONE decision per tick (Brain) and the rod / sword / movement that carries it out. only when there is no
+            // rod at all does the plain sword code below run
+            if (planTick(mc.thePlayer, distance, combo, opponentCombo)) {
                 return
             }
 
