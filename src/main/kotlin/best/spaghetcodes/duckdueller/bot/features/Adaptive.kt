@@ -49,6 +49,8 @@ object Adaptive {
     // rod cycle bookkeeping, shared with Rod
     @Volatile var rodSeq = 0
     @Volatile var lastRodCast = 0L
+    // how long the last cast's hook was expected to fly (ms), for the rod switch rule
+    @Volatile var lastCastFlightMs = 300L
 
     // true once the current cast has connected with the opponent
     @Volatile var hookConnected = false

@@ -95,6 +95,7 @@ interface Rod {
 
                         val castAt = System.currentTimeMillis()
                         val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
+                        Adaptive.lastCastFlightMs = flightMs.toLong()
                         // engage rod: keep the rod in hand until the hook has had time to land (switching away kills it)
                         if (seq == Tactics.engageSeq) Tactics.engageCastUntil = maxOf(Tactics.engageCastUntil, castAt + flightMs + 70)
 

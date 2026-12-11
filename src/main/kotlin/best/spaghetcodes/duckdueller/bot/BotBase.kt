@@ -330,6 +330,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                     safely("loss review") { LossReview.tick(mc.thePlayer, it) }
                     safely("debug log") { DebugLog.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo, opponentCombo) }
                     safely("jump reset") { Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
+                    safely("rod switch") { Tactics.rodSwitchTick(mc.thePlayer) }
                     safely("jump hit") { Tactics.jumpHitTick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo) }
                     safely("disadvantage") { Tactics.disadvantageTick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                 }

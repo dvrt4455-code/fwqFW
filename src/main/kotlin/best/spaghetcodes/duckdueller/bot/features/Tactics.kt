@@ -906,6 +906,35 @@ object Tactics {
     fun pressingForRod(): Boolean = System.currentTimeMillis() < rodPressUntil && !inDisadvantage()
     fun backingOffAfterPress(): Boolean = System.currentTimeMillis() < rodBackOffUntil
 
+    // ---------- the rod switch rule ----------
+
+    /**
+     * Every tick, whatever else is going on: the rod is only ever in hand to throw. Once a cast's hook has had its
+     * flight time (plus a little), switch to the sword - that drops the hook with no durability cost. A rod selected
+     * but not thrown within half a second goes away too. This runs on its own, so no other part of the bot cancelling
+     * or replacing a cast can ever leave the rod in hand with a hook out.
+     */
+    fun rodSwitchTick(me: EntityPlayer) {
+        val held = me.heldItem?.unlocalizedName?.lowercase() ?: return
+        if (!held.contains("rod")) return
+        val now = System.currentTimeMillis()
+        val cast = Adaptive.lastRodCast
+        val selected = Inventory.lastSelectedRodAt
+        if (cast > 0L && cast >= selected) {
+            val window = (Adaptive.lastCastFlightMs + 120L).coerceIn(250L, 1600L)
+            if (now - cast > window) {
+                DebugLog.event("rod switch rule: hook time over, to the sword")
+                if (Mouse.rClickDown) Mouse.rClickUp()
+                Mouse.rodAiming = false
+                Mouse.setUsingProjectile(false)
+                Inventory.setInvItem("sword")
+            }
+        } else if (selected > 0L && now - selected > 500L && !Mouse.rodAiming) {
+            DebugLog.event("rod switch rule: rod out but not thrown, to the sword")
+            Inventory.setInvItem("sword")
+        }
+    }
+
     // ---------- hit and back ----------
 
     @Volatile var hitAndBackUntil = 0L
