@@ -9,6 +9,8 @@ import best.spaghetcodes.duckdueller.utils.TimeUtils
 interface Bow {
 
     fun useBow(distance: Float, cb: () -> Unit) {
+        // already drawing (or a rod/potion is going): never start a second draw on top of it
+        if (Mouse.isUsingProjectile() || Mouse.rClickDown) return
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         TimeUtils.setTimeout(fun () {

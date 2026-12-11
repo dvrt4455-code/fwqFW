@@ -225,6 +225,12 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             }
 
             if (!Mouse.isUsingProjectile() && !Mouse.isRunningAway() && !Mouse.isUsingPotion() && !Mouse.rClickDown && System.currentTimeMillis() - lastGap > 2500) {
+            // finishing arrow: far off and nearly dead, shoot instead of chasing
+            if (Tactics.finishWithBow(opponent()!!, distance) && shotsFired < maxArrows && !Mouse.isUsingProjectile() && !Mouse.rClickDown &&
+                Inventory.countHotbar("bow") > 0 && Inventory.countHotbar("arrow") > 0) {
+                useBow(distance, fun () { shotsFired++ })
+            }
+
                 if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                     if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000 && Tactics.bowAllowed(distance)) {
                         clear = true

@@ -202,6 +202,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             // no jumping while comboing: they are the one in the air from our knockback, and staying on the ground
             // keeps the low-ground reach edge (a player above you has to reach further down to hit you)
 
+            // finishing arrow: far off and nearly dead, shoot instead of chasing
+            if (Tactics.finishWithBow(opponent()!!, distance) && shotsFired < maxArrows && !Mouse.isUsingProjectile() && !Mouse.rClickDown &&
+                Inventory.countHotbar("bow") > 0 && Inventory.countHotbar("arrow") > 0) {
+                useBow(distance, fun () { shotsFired++ })
+            }
+
             if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) ||
                 (distance in 16.0..28.0 && shotsFired < maxArrows && !Tactics.underAttack(distance))) {
                 if (distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows && Tactics.bowAllowed(distance)) {
