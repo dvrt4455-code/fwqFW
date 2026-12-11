@@ -18,6 +18,7 @@ object OpponentModel {
     /** away-from-us speed (blocks/tick), smoothed. Positive = they are backing off or running */
     private var radial = 0.0
     private var speed = 0.0
+    private val seenHooks = HashSet<Int>()
     private var lastLatSign = 0
     // how many ticks the current sideways run has lasted, and how long their runs usually last (a strafer who holds A
     // for 8 ticks and then flips is predictable: keep leading while the run is young, stop leading when it is old)
@@ -66,6 +67,7 @@ object OpponentModel {
     fun reset() {
         radial = 0.0
         speed = 0.0
+        seenHooks.clear()
         lastLatSign = 0
         latRun = 0
         avgHold = 10.0
@@ -119,6 +121,7 @@ object OpponentModel {
         if (w != null) {
             for (e in ArrayList(w.loadedEntityList)) {
                 if (e is EntityFishHook && e.angler === opp) {
+                    if (seenHooks.add(e.entityId)) LossReview.opponentCast()
                     val d = e.getDistanceToEntity(me)
                     if (d < 3.0f) near = true
                     if (d < 14f && e.caughtEntity == null) {
@@ -196,6 +199,7 @@ object OpponentModel {
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
         blocking = opp.isBlocking
+        LossReview.observe(held.contains("bow") && opp.isEating, blocking, fleeing)
 
         trackRods(me, opp, now)
     }
