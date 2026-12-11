@@ -6,6 +6,7 @@ import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
+import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import best.spaghetcodes.duckdueller.utils.WorldUtils
 import net.minecraft.util.MathHelper
@@ -30,7 +31,23 @@ object Tactics {
     @Volatile var lastRodHit = 0L
     @Volatile var lastCloseRodHit = 0L
     @Volatile var lastSwordHit = 0L
-    private const val CLOSE_HIT_DISTANCE = 5.5f
+    // a rod hit is only an advantage if we can reach them while it lasts. it knocks them back about 1.5 blocks and
+    // stuns them for about 10 ticks; sprinting we close about 0.3 blocks a tick, so from much past 4.8 they have
+    // recovered before we are in reach
+    private const val CLOSE_HIT_DISTANCE = 4.8f
+    private const val ROD_EDGE_MS = 900L
+
+    /**
+     * Is the last close rod hit still an advantage? Only while we can still get into sword reach before it runs out:
+     * the time we need to close the gap (sprinting, ~0.3 blocks a tick) has to fit in what is left of the window.
+     */
+    fun rodAdvantageLive(distance: Float): Boolean {
+        if (lastCloseRodHit <= 0L) return false
+        val left = ROD_EDGE_MS - (System.currentTimeMillis() - lastCloseRodHit)
+        if (left <= 0L) return false
+        val needMs = ((distance - 3.0f).coerceAtLeast(0f) / 0.3f) * 50f
+        return needMs <= left
+    }
 
     // inside this distance a sword hit is possible, no need to rod first
     // measured on the predicted distance a few ticks ahead, so a sprinting opponent counts as in range before he is
@@ -643,7 +660,7 @@ object Tactics {
 
     fun missRecently(): Boolean = System.currentTimeMillis() - lastRodMiss < 1100
 
-    fun rodHit(distance: Float = 0f) {
+    fun rodHit(distance: Float) {
         val now = System.currentTimeMillis()
         lastRodMiss = 0L
         missStreak = 0
@@ -777,8 +794,9 @@ object Tactics {
         val takenAt = OpponentModel.lastRodTaken()
         val rodded = takenAt > lastCloseRodHit && now - takenAt < 1800
         if (rodded) add(-2, "they rodded us")
-        else if (lastCloseRodHit > 0) {
-            if (sinceHit < 700) add(2, "rod hit") else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) add(1, "rod hit a moment ago")
+        else if (lastCloseRodHit > 0 && me != null && opp != null) {
+            val dNow = EntityUtils.getDistanceNoY(me, opp)
+            if (rodAdvantageLive(dNow)) add(2, "rod hit, still in time to use it")
         }
         if (me != null && opp != null) {
             // only an edge we made counts: they are in the knockback of OUR hit. our own sprint or speed toward them
@@ -829,7 +847,7 @@ object Tactics {
         if (!me.onGround || now < forceJumpUntil) return false
         // only on a real crit opening: they are stunned by our rod hit or still in the knockback of our sword hit, so
         // they can't punish us for being in the air
-        val opening = now - lastCloseRodHit < 900 || now - lastSwordHit < 500
+        val opening = rodAdvantageLive(distance) || now - lastSwordHit < 500
         if (!opening) return false
         val closing = OpponentModel.closingRate().coerceIn(0.2, 0.7)
         val trigger = (3.0 + closing * 8.0).toFloat().coerceIn(3.6f, 6.5f)
@@ -859,7 +877,7 @@ object Tactics {
         // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again
         val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
         // a rod hit from close range landed: go in now, while they are knocked back with their sprint gone
-        if (lastCloseRodHit > 0 && now - lastCloseRodHit < 900 && distance < 7f) return off("rod hit landed, going in")
+        if (rodAdvantageLive(distance)) return off("rod hit landed, going in")
         // a sword combo is running: keep it going, the rod would only break it
         if (inCombo(combo) && distance < 6f) return off("in a combo")
         // rod first, always: no going in on anything but a rod hit. the only exception is an opening where they
@@ -882,7 +900,7 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (inDisadvantage()) return false // on the back foot: no running in, reset first
-        if (lastCloseRodHit > 0 && System.currentTimeMillis() - lastCloseRodHit < 900) return true
+        if (rodAdvantageLive(distance)) return true
         if (System.currentTimeMillis() < counterChargeUntil) return true // they just rodded us: punish it
         // nothing else sends the bot in: no rod advantage, no charge (see the rod gate)
         if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) {

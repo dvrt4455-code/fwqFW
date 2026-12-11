@@ -61,7 +61,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             // a rod hit isn't a combo hit. no waiting around either: the opponent has just been knocked back,
             // so the best thing is to charge straight in while they are still off balance
             combo--
-            Tactics.rodHit()
+            Tactics.rodHit(EntityUtils.getDistanceNoY(mc.thePlayer, opponent())) // where it landed decides if it's worth going in
             tapping = false
             Movement.startForward()
             return

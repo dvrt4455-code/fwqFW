@@ -80,7 +80,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
         if (Tactics.isRodHit(distance)) {
             // a rod hit isn't a combo hit, and there's no waiting: charge in while they are knocked back
             combo--
-            Tactics.rodHit()
+            Tactics.rodHit(EntityUtils.getDistanceNoY(mc.thePlayer, opponent())) // where it landed decides if it's worth going in
             tapping = false
             Movement.startForward()
             return
