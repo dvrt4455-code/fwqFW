@@ -267,16 +267,17 @@ interface Rod {
         }
 
         val range = Adaptive.rodRange()
-        // the distance the bot wants between them and itself while rodding: out of sword reach with room to spare
-        val keepAway = 6.0f + OpponentModel.rangeBonus().coerceAtMost(1f)
+        // the distance the bot wants while rodding: just outside sword reach. close, because a rod hit only knocks them
+        // back a little and the sword has to be able to follow it up right away
+        val keepAway = 4.6f + OpponentModel.rangeBonus().coerceAtMost(0.6f)
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
-        if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 6f)) {
+        if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
             // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again
             Movement.stopForward()
             Movement.startBackward()
             Combat.startRandomStrafe(200, 500)
-        } else if (distance > keepAway + 2.5f) {
+        } else if (distance > keepAway + 1.2f) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
             Movement.stopBackward()
             Movement.startForward()
@@ -290,8 +291,8 @@ interface Rod {
             // the work (they come to us, or the next cast lands). when they are right at the edge of sword range and
             // we have nothing going, step back as well (S with a strafe) to keep the room a rod needs
             Movement.stopForward()
-            // keep-away: rod from a distance and never let them reach sword range. inside the keep-away distance the
-            // bot steps back (S) while strafing and casting, the rod's knockback is what actually makes room
+            // hold just outside sword reach: casts keep going, strafing with A and D, and a step back (S) only when
+            // they get closer than that. a rod hit from here leaves them in range for the sword to follow up
             if (distance < keepAway) Movement.startBackward() else Movement.stopBackward()
             Combat.startRandomStrafe(200, 600)
         }
