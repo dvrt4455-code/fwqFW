@@ -9,6 +9,8 @@ object Inventory {
      */
     fun setInvItem(item: String): Boolean {
         val _item = item.lowercase()
+        // a held block key would use the next item the moment it is selected (casting the rod, drawing the bow)
+        if (!_item.contains("sword")) Mouse.setBlocking(false)
         if (DuckDueller.mc.thePlayer != null && DuckDueller.mc.thePlayer.inventory != null) {
             for (i in 0..8) {
                 val stack = DuckDueller.mc.thePlayer.inventory.getStackInSlot(i)
@@ -25,6 +27,7 @@ object Inventory {
      * Set the current inventory item (by itemDamage, use for potions etc)
      */
     fun setInvItemByDamage(itemDamage: Int): Boolean {
+        Mouse.setBlocking(false)
         if (DuckDueller.mc.thePlayer != null && DuckDueller.mc.thePlayer.inventory != null) {
             for (i in 0..8) {
                 val stack = DuckDueller.mc.thePlayer.inventory.getStackInSlot(i)
@@ -41,6 +44,7 @@ object Inventory {
      * Move the the passed inv slot
      */
     fun setInvSlot(slot: Int) {
+        Mouse.setBlocking(false)
         if (DuckDueller.mc.thePlayer != null && DuckDueller.mc.thePlayer.inventory != null) {
             DuckDueller.mc.thePlayer.inventory.currentItem = slot
         }

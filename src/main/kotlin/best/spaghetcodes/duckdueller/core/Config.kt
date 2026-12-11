@@ -172,10 +172,18 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     @Property(
         type = PropertyType.SWITCH,
         name = "Fast Rod Spam",
-        description = "Keep the rod in hand and reel it back in with a right click instead of switching to the sword between casts. Much faster. Turn it off if your rod loses durability.",
+        description = "Keep the rod in hand and drop the hook by flicking to the sword slot and back instead of fully switching between casts. Much faster.",
         category = "Combat",
     )
     var fastRod = true
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Block Hit",
+        description = "Hold right click with the sword in melee range so hits against the bot do less damage while it keeps swinging.",
+        category = "Combat",
+    )
+    var blockHit = true
 
     @Property(
         type = PropertyType.SWITCH,

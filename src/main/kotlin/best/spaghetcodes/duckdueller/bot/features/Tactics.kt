@@ -92,6 +92,20 @@ object Tactics {
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
     fun underAttack(distance: Float): Boolean = beingComboed && distance < 4.2f
 
+    // ---------- block hitting ----------
+
+    /**
+     * Holds right click with the sword while the opponent is in melee range, so every hit we take is cut down while
+     * we keep swinging. Lets go the moment anything else needs the right click (rod, gap, potion) or they are out
+     * of reach.
+     */
+    fun blockHitTick(me: EntityPlayer, distance: Float) {
+        val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val busy = Mouse.isUsingProjectile() || Mouse.rodAiming || Mouse.rClickDown || Mouse.isUsingPotion()
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= SWORD_RANGE
+        Mouse.setBlocking(want)
+    }
+
     // ---------- jump reset ----------
 
     // arm 0 = take the hit as it comes, arm 1 = jump as it lands. each arm is scored by whether we got hit again
@@ -256,6 +270,7 @@ object Tactics {
         wasDisengaging = false
         disengageEnded = false
         beingComboed = false
+        Mouse.setBlocking(false)
         meleeLockUntil = 0L
         jrArm = -1
         jrPrevHurt = 0

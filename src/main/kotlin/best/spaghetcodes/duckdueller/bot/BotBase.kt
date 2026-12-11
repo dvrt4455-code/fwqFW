@@ -294,6 +294,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 Tactics.stepJumpTick() // hop up one block ledges instead of running into them
                 opponent?.let {
                     OpponentModel.tick(mc.thePlayer, it)
+                    Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it))
                     Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it))
                 }
             }

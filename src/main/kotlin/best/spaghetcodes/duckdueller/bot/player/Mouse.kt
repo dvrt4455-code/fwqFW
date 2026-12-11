@@ -113,7 +113,7 @@ object Mouse {
     }
 
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem && !attackBlocked()) {
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || blockKey) && !attackBlocked()) {
             DuckDueller.mc.thePlayer.swingItem()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
@@ -199,6 +199,18 @@ object Mouse {
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, true)
         }
     }
+
+    // sword blocking for block hitting, kept apart from the rod/gap right clicks
+    private var blockKey = false
+
+    fun setBlocking(on: Boolean) {
+        if (on == blockKey) return
+        if (on && DuckDueller.bot?.toggled() != true) return
+        blockKey = on
+        KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, on)
+    }
+
+    fun isBlocking(): Boolean = blockKey
 
     fun rClickUp() {
         if (DuckDueller.bot?.toggled() == true) {
