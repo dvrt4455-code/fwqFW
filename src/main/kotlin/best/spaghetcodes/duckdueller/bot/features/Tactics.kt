@@ -1470,6 +1470,11 @@ object Tactics {
         return false
     }
 
+    // a cast that is meant to go out up close (rod first, close rod, combo breaker): the "they are in melee, abort"
+    // check right before the click must not cancel it, only a hit on us that very moment does
+    @Volatile var deliberateCastUntil = 0L
+    fun markDeliberateCast() { deliberateCastUntil = System.currentTimeMillis() + 500 }
+
     /**
      * The rod can go out right now as they come into close range, before the sword: no hook out, no cast going, the
      * last cast long enough ago, and they haven't just hit us (then we fight back first).

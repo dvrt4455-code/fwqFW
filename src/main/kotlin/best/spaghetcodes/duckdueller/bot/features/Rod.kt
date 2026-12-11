@@ -93,6 +93,12 @@ interface Rod {
                             return@whenClickReady
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)
+                        if (mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("rod") != true) {
+                            // (a cast "sent" without the rod in hand used to lock the rod for the rest of the game)
+                            DebugLog.event("cast cancelled: the rod isn't in hand")
+                            Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
+                            return@whenClickReady
+                        }
                         Adaptive.rodCastStarted()
                         run {
                             val me0 = mc_.thePlayer
@@ -189,7 +195,16 @@ interface Rod {
         if (left <= Adaptive.lastRodCast) {
             // the rod was never switched away after the last cast: do that first (no cast now)
             val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
-            if (held.contains("rod")) Inventory.setInvItem("sword")
+            if (held.contains("rod")) {
+                Inventory.setInvItem("sword")
+                return false
+            }
+            // not holding the rod anyway (the switch happened some other way): the hook can't be alive. repair the
+            // record instead of refusing every cast for the rest of the game
+            if (mc_.thePlayer?.fishEntity == null && now - Adaptive.lastRodCast >= 100) {
+                Inventory.lastLeftRodAt = Adaptive.lastRodCast + 1
+                return true
+            }
             return false
         }
         val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
@@ -224,6 +239,7 @@ interface Rod {
         // being in sword range alone is not a reason: the gate rods there on purpose
         // passive mode (low health) casts without the gate: there, being close is the point (a close rod hit), so only
         // being comboed stops a cast. checking the gate there aborted every cast and flickered rod/sword all match
+        if (System.currentTimeMillis() < Tactics.deliberateCastUntil) return me.hurtTime >= 8
         if (Tactics.passiveOn) return Tactics.underAttack(d)
         // an engage rod goes out on purpose as they run in: only an actual hit on us from right there cancels it
         if (System.currentTimeMillis() < Tactics.engageCastUntil) return Tactics.underAttack(d) && d < 3.0f
@@ -305,6 +321,7 @@ interface Rod {
         // sword-first check would pull the sword and walk us into their next hit
         if (Tactics.comboBreakerNow(player, rawDistance)) {
             DebugLog.event("COMBO BREAKER rod at ${"%.2f".format(rawDistance)}")
+            Tactics.markDeliberateCast()
             Tactics.fastCastUntil = System.currentTimeMillis() + 400
             useRod()
             if (Mouse.rodAiming) {
@@ -324,6 +341,7 @@ interface Rod {
         // the sword after. only when the rod can't go out (cooling down, hook out, just hit) does the sword come first
         if (Tactics.swordNeededNow(player, rawDistance) && Tactics.closeRodReady(player, rawDistance)) {
             DebugLog.event("ROD FIRST as they come in at ${"%.2f".format(rawDistance)}")
+            Tactics.markDeliberateCast()
             Tactics.fastCastUntil = System.currentTimeMillis() + 400
             useRod()
             if (Mouse.rodAiming) {
@@ -445,6 +463,7 @@ interface Rod {
         if (Tactics.opponentComing() && rawDistance < 5.8f && rawDistance > Tactics.MELEE_ENTER && !Tactics.inMelee) {
             if (Tactics.rodOrMeet(player, rawDistance) == Tactics.MEET && Tactics.closeRodReady(player, rawDistance)) {
                 DebugLog.event("ROD FIRST instead of meeting at ${"%.2f".format(rawDistance)}")
+                Tactics.markDeliberateCast()
                 Tactics.fastCastUntil = System.currentTimeMillis() + 400
                 useRod()
                 if (Mouse.rodAiming) {

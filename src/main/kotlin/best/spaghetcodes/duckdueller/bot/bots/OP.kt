@@ -164,6 +164,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 if (Tactics.closeRodReady(mc.thePlayer, distance)) {
                     Mouse.stopLeftAC()
                     DebugLog.event("close rod at ${"%.2f".format(distance)}: no rod hit yet")
+                    Tactics.markDeliberateCast()
                     useRod()
                     if (distance < Tactics.theirReach() + 2.0f) Movement.startBackward()
                     Combat.startRandomStrafe(150, 350)

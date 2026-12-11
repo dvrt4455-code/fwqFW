@@ -18,6 +18,10 @@ object Inventory {
         // never switch off the rod while our hook may still be flying on the server (that deletes it): whatever part
         // of the bot asks. only a hit on us overrides it (then the sword matters more than the hook)
         val p = DuckDueller.mc.thePlayer
+        if (p != null && _item.contains("sword") && Mouse.rodAiming && p.hurtTime == 0 &&
+            System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast > 300) {
+            return false // a cast is being set up right now: whoever wants the sword waits for it (or aborts it)
+        }
         if (p != null && !_item.contains("rod") && p.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true &&
             best.spaghetcodes.duckdueller.bot.features.Tactics.hookProtected() && p.hurtTime == 0) {
             return false
