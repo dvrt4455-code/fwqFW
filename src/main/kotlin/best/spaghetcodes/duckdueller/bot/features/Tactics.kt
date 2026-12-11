@@ -629,8 +629,7 @@ object Tactics {
         val guarding = now < passiveContactUntil && !beingComboed && me.hurtTime == 0 &&
                 distance <= theirReach() && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
         val melee = (DuckDueller.config?.blockHit ?: true) && distance <= theirReach() && (afterOurHit || tanking || guarding)
-        // an arrow we can't get out of the way of in time: take it on the sword (half damage)
-        val want = held.contains("sword") && !busy && (melee || ArrowDodge.blockNow())
+        val want = held.contains("sword") && !busy && melee
         Mouse.setBlocking(want)
     }
 

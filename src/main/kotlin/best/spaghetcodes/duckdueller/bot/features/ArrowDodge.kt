@@ -8,7 +8,6 @@ import best.spaghetcodes.duckdueller.utils.RandomUtils
 import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.entity.projectile.EntityArrow
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -17,28 +16,23 @@ import kotlin.math.sqrt
  * 1. Their release. A shooter aims where we will be, from the way we are moving. So the moment their draw ends,
  *    turn the other way: the arrow goes where we were heading.
  * 2. The arrow itself. Every arrow of theirs in the air is played forward with the real physics (99% speed kept
- *    per tick, 0.05 gravity) against where we will be. If it is going to hit and there is time to get out of its way
- *    after our ping, step away from its line. If there isn't, block it with the sword (halves the damage).
- * 3. Too close to dodge. Within about 10 blocks a full-power arrow arrives in 3-4 ticks, less than our ping. With a
- *    fully drawn bow pointed at us from there, hold the sword block until they let go.
+ *    per tick, 0.05 gravity) against where we will be. If it is going to hit, step away from its line.
+ * 3. Close range. Within about 10 blocks a full-power arrow arrives in 3-4 ticks, less than our ping, so the dodge
+ *    has to happen before it leaves: random direction changes while they hold a full draw on us.
+ * No sword blocking against arrows.
  */
 object ArrowDodge {
     private var drawStart = 0L
     private var wasDrawing = false
-    private var blockUntil = 0L
     private var lastArrowDodge = 0L
     private val handled = HashSet<Int>()
 
     fun reset() {
         drawStart = 0L
         wasDrawing = false
-        blockUntil = 0L
         lastArrowDodge = 0L
         handled.clear()
     }
-
-    /** a sword block is wanted right now against an arrow */
-    fun blockNow(): Boolean = System.currentTimeMillis() < blockUntil
 
     /** how long they have been drawing, ms (0 when not) */
     fun drawnMs(): Long = if (wasDrawing) System.currentTimeMillis() - drawStart else 0L
@@ -66,10 +60,15 @@ object ArrowDodge {
         }
         wasDrawing = drawing
 
-        // 3. fully drawn and pointed at us from too close to dodge: guard
+        // 3. fully drawn and pointed at us from close: the arrow will be faster than our ping, so move before it
+        // leaves. change direction now and then at random while they hold the full draw, so the spot they lead to
+        // keeps being wrong (a steady run one way is exactly what a lead hits)
         val ping = pingTicks(me)
-        if (drawing && now - drawStart > 700 && distance in 5f..11f && Tactics.opponentAimedAtUs() && !busy) {
-            blockUntil = max(blockUntil, now + 120)
+        if (drawing && now - drawStart > 600 && distance in 5f..14f && Tactics.opponentAimedAtUs() && !busy &&
+            now - lastArrowDodge > RandomUtils.randomIntInRange(220, 420)) {
+            lastArrowDodge = now
+            val cur = Combat.currentDir()
+            Combat.dodgeTo(if (cur != 0) -cur else if (RandomUtils.randomBool()) 1 else -1, RandomUtils.randomIntInRange(220, 400))
         }
 
         // 2. arrows in the air
@@ -85,8 +84,10 @@ object ArrowDodge {
 
             // the arrow on the server is already about half a ping further on, and our keys take half a ping to
             // get there: that much of the time is gone before we can move
+            // no blocking: always try to get off its line. with little time left it is still the best chance (a step
+            // of even a few tenths of a block can take us off the edge of its path)
             val budget = hit - ping - 1.0
-            if (budget >= 2.0 && !busy) {
+            if (!busy) {
                 if (handled.add(e.entityId) || now - lastArrowDodge > 300) {
                     lastArrowDodge = now
                     // step off its line, to the side we are already on (never across it)
@@ -98,12 +99,8 @@ object ArrowDodge {
                     val rightZ = -kotlin.math.sin(yaw)
                     val dir = if (awayX * rightX + awayZ * rightZ > 0) 1 else -1
                     Combat.dodgeTo(dir, 400)
-                    DebugLog.event("ARROW incoming in ${"%.1f".format(hit)}t: dodge ${if (dir > 0) "right" else "left"}")
+                    DebugLog.event("ARROW incoming in ${"%.1f".format(hit)}t (${"%.1f".format(budget)} after ping): dodge ${if (dir > 0) "right" else "left"}")
                 }
-            } else if (!busy) {
-                // no time to get out of the way: take it on the sword
-                blockUntil = max(blockUntil, now + ((hit + ping + 2.0) * 50).toLong())
-                if (handled.add(e.entityId)) DebugLog.event("ARROW incoming in ${"%.1f".format(hit)}t: block")
             }
         }
         if (handled.size > 64) handled.clear()
