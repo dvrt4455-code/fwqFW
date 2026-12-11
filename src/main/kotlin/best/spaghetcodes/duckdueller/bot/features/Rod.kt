@@ -383,7 +383,9 @@ interface Rod {
                 Mouse.startTracking()
                 Movement.stopBackward()
                 Movement.startSprinting()
-                if (!Tactics.rodAdvantageLive(rawDistance)) {
+                // stand and hit-select only when they aren't already comboing us: under a combo standing still just takes
+                // the next hit, so then meet them sprinting (our hit back lands with knockback)
+                if (!Tactics.rodAdvantageLive(rawDistance) && opponentCombo < 2 && !Tactics.underAttack(rawDistance)) {
                     // on the back foot (in the air, sprint gone): running in loses the first hit anyway. stay put,
                     // strafe away from their aim and swing the moment they step into reach (hit select)
                     Movement.stopForward()
