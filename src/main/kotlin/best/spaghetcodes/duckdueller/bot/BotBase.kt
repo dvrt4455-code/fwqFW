@@ -332,6 +332,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     @SubscribeEvent
     fun onClientTick(ev: ClientTickEvent) {
+        // once per game tick. the event fires at the start AND the end of every tick, and everything below ran twice:
+        // every per-tick count (a strafer's run length, "standing still for 12 ticks"...) was double, so the rod
+        // prediction thought strafers turned half as often as they do. the start of the tick has the same
+        // information as the end of the last one, and keys pressed now act on this tick's movement
+        if (ev.phase != net.minecraftforge.fml.common.gameevent.TickEvent.Phase.START) return
         registerPacketListener()
         if (toggled) {
             Mouse.rodPreAim = false // the rod gate turns it back on each tick while it is rodding

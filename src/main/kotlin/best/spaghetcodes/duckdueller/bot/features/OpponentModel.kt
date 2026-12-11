@@ -100,6 +100,7 @@ object OpponentModel {
         strafeSpeed = 0.0
         trail.clear()
         lastStrafeMode = "-"
+        trueInit = false
         latVel = 0.0
         strafeHitOdds = -1.0
         stillTicks = 0
@@ -253,12 +254,47 @@ object OpponentModel {
     }
 
 
+    // where the server last said they are (Entity.serverPos, in 1/32 blocks). other players are drawn smoothed over
+    // 3 ticks, so posX trails this by 1-2 ticks; a turn shows up here that much sooner. the server sends player
+    // positions every 2 ticks, so the speed is worked out per update over the ticks it covers
+    @Volatile var trueX = 0.0
+    @Volatile var trueZ = 0.0
+    private var trueInit = false
+    private var tickNo = 0
+    private var lastTrueTick = 0
+    private var trueVx = 0.0
+    private var trueVz = 0.0
+
+    private fun updateTrue(opp: EntityPlayer) {
+        tickNo++
+        val tx = opp.serverPosX / 32.0
+        val tz = opp.serverPosZ / 32.0
+        if (!trueInit || abs(tx - opp.posX) > 4.0 || abs(tz - opp.posZ) > 4.0) {
+            // first sample, or something odd (a teleport): start over from here
+            trueInit = true
+            trueX = tx; trueZ = tz
+            trueVx = opp.posX - opp.prevPosX; trueVz = opp.posZ - opp.prevPosZ
+            lastTrueTick = tickNo
+            return
+        }
+        if (tx != trueX || tz != trueZ) {
+            val n = (tickNo - lastTrueTick).coerceIn(1, 4)
+            trueVx = ((tx - trueX) / n).coerceIn(-0.6, 0.6)
+            trueVz = ((tz - trueZ) / n).coerceIn(-0.6, 0.6)
+            trueX = tx; trueZ = tz
+            lastTrueTick = tickNo
+        } else if (tickNo - lastTrueTick > 3) {
+            trueVx = 0.0; trueVz = 0.0 // no update for a while: they stopped
+        }
+    }
+
     fun tick(me: EntityPlayer, opp: EntityPlayer) {
         val now = System.currentTimeMillis()
-        val mx = opp.posX - opp.prevPosX
-        val mz = opp.posZ - opp.prevPosZ
-        val ux = me.posX - opp.posX
-        val uz = me.posZ - opp.posZ
+        updateTrue(opp)
+        val mx = trueVx
+        val mz = trueVz
+        val ux = me.posX - trueX
+        val uz = me.posZ - trueZ
         val dist = max(sqrt(ux * ux + uz * uz), 0.1)
 
         // smoothed velocity, a single tick of movement is too noisy to aim with
@@ -299,7 +335,7 @@ object OpponentModel {
         latVel = latVel * 0.3 + lat.coerceIn(-0.4, 0.4) * 0.7
         // a run that has gone on far longer than their usual ones means they stopped strafing: forget the old pattern
         if (latRun > 30) holds.clear()
-        trail.addLast(doubleArrayOf(opp.posX, opp.posZ))
+        trail.addLast(doubleArrayOf(trueX, trueZ))
         while (trail.size > 40) trail.removeFirst()
 
         stillTicks = if (abs(mx) + abs(mz) < 0.02) stillTicks + 1 else 0

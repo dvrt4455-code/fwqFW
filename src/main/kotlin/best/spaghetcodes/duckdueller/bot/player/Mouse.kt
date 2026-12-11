@@ -716,7 +716,11 @@ object Mouse {
         val sz = player.posZ + selfVelZ * launchTicks - sin(yawRad) * 0.16
 
         // THEIR movement, split into toward/away from us and sideways (strafing)
-        val netTicks = networkLeadTicks(player)
+        // the opponent's real position (not the one drawn smoothed on screen): the strafe model works from it too
+        val useTrue = target === DuckDueller.bot?.opponent() && OpponentModel.trueX != 0.0
+        val tX = if (useTrue) OpponentModel.trueX else target.posX
+        val tZ = if (useTrue) OpponentModel.trueZ else target.posZ
+        val netTicks = networkLeadTicks(player) - (if (useTrue) 0.5 else 0.0)
         // the whole time until the hook gets there, ping included (it is most of it at 150-200ms)
         val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) + launchTicks + 1.0 + netTicks
         val model = OpponentModel.leadVelocity(horizon)
@@ -743,8 +747,8 @@ object Mouse {
             val leadT = flight + launchTicks + 1.0 + netTicks // + the hook moves first on the server tick after it spawns
             // their body centre where they will be: follows a jump up and back down to the ground
             val aimY = (if (target is EntityPlayer) OpponentModel.predictY(target, leadT) else target.posY) + target.height * 0.5
-            val bx = target.posX - sx
-            val bz = target.posZ - sz
+            val bx = tX - sx
+            val bz = tZ - sz
             val bd = sqrt(bx * bx + bz * bz).coerceAtLeast(0.5)
             val ux = bx / bd
             val uz = bz / bd
@@ -753,8 +757,8 @@ object Mouse {
             val vlz = vz - vr * uz
             val lat = sqrt(vlx * vlx + vlz * vlz)
 
-            var px = target.posX + vr * ux * leadT * radScale
-            var pz = target.posZ + vr * uz * leadT * radScale
+            var px = tX + vr * ux * leadT * radScale
+            var pz = tZ + vr * uz * leadT * radScale
             // a back-and-forth strafer: aim where his A/D pattern puts him when the hook arrives (or the middle of
             // his strafe when that is too uncertain). in the air he can't turn, so lead him straight
             val strafe = if (inAir || target !is EntityPlayer) null else OpponentModel.strafeOffset(leadT)
