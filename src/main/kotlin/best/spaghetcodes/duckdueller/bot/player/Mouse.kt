@@ -23,6 +23,10 @@ object Mouse {
     private var leftAC = false
     var rClickDown = false
 
+    // when the right mouse button was last pressed. the game ignores a new use click for 4 ticks (200 ms) after one
+    @Volatile
+    var lastRClickAt = 0L
+
     private var tracking = false
 
     private var _usingProjectile = false
@@ -190,6 +194,7 @@ object Mouse {
     private fun rClickDown() {
         if (DuckDueller.bot?.toggled() == true) {
             rClickDown = true
+            lastRClickAt = System.currentTimeMillis()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, true)
         }
     }

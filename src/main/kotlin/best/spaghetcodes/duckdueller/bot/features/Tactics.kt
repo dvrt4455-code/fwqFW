@@ -41,6 +41,44 @@ object Tactics {
     private var wasGate = false
     @Volatile private var gateReleased = false
 
+    // ---------- disengaging after a sword burst ----------
+
+    private var disengageUntil = 0L
+    private var lastDisengage = 0L
+    private var wasDisengaging = false
+    @Volatile private var disengageEnded = false
+
+    /**
+     * Strong players don't stay in melee for ever: after a sword burst they back off (S plus a strafe, no W),
+     * rod from range, then come back in. Returns true while the bot should be backing off.
+     */
+    fun disengageActive(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        var on = false
+        if (hasRod) {
+            if (now < disengageUntil) {
+                if (distance >= 4.0f) disengageUntil = 0L else on = true
+            } else {
+                // the sword burst has run its course (how long that is gets learned) and nothing is going on
+                val burstOver = lastCloseRodHit > 0 && now - lastCloseRodHit > Adaptive.gateReleaseMs() + 600
+                if (burstOver && distance <= SWORD_RANGE && combo <= 1 && opponentCombo < 2 && now - lastDisengage > 2500) {
+                    disengageUntil = now + 700
+                    lastDisengage = now
+                    on = true
+                }
+            }
+        }
+        if (wasDisengaging && !on) disengageEnded = true
+        wasDisengaging = on
+        return on
+    }
+
+    fun consumeDisengageEnded(): Boolean {
+        val r = disengageEnded
+        disengageEnded = false
+        return r
+    }
+
     // ---------- passive low health cycle ----------
 
     const val PHASE_ROD = 0 // get a rod hit in at close range
@@ -106,6 +144,10 @@ object Tactics {
         passiveOn = false
         passivePhase = PHASE_ROD
         phaseStart = 0L
+        disengageUntil = 0L
+        lastDisengage = 0L
+        wasDisengaging = false
+        disengageEnded = false
     }
 
     fun rodHit(distance: Float = 0f) {

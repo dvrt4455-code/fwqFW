@@ -32,6 +32,7 @@ interface Rod {
         val player = mc_.thePlayer ?: return
         if (player.fishEntity != null) return // a hook is still out, casting now would reel it in
 
+        val fast = DuckDueller.config?.fastRod ?: true
         val seq = Adaptive.nextRodSeq()
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
@@ -39,41 +40,76 @@ interface Rod {
 
         TimeUtils.setTimeout(fun () {
             if (seq != Adaptive.rodSeq) return
-            Inventory.setInvItem("rod")
+            val alreadyRod = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true
+            if (!alreadyRod) Inventory.setInvItem("rod")
+            // already holding the rod (fast mode keeps it in hand): no switch to wait for
+            val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(15, 30)
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
                 waitForRodAim(seq, System.currentTimeMillis() + 220) {
-                    val r = RandomUtils.randomIntInRange(70, 90)
-                    Adaptive.rodCastStarted()
-                    Mouse.rClick(r)
+                    // the game ignores a use click for 200 ms after the last one
+                    whenClickReady(seq) {
+                        val r = RandomUtils.randomIntInRange(70, 90)
+                        Adaptive.rodCastStarted()
+                        Mouse.rClick(r)
 
-                    val castAt = System.currentTimeMillis()
-                    val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
+                        val castAt = System.currentTimeMillis()
+                        val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
 
-                    // keep aiming until after the hook has actually been launched
-                    TimeUtils.setTimeout(fun () {
-                        if (seq == Adaptive.rodSeq) {
-                            Mouse.setUsingProjectile(false)
-                            Mouse.rodAiming = false
-                        }
-                    }, RandomUtils.randomIntInRange(60, 80))
-
-                    // switch away once the hook connected, or after it has had time to fly
-                    switchAwayWhenDone(seq, castAt + 50, castAt + maxOf(r + 20, flightMs + 55), doubleArrayOf(Double.MAX_VALUE)) {
-                        val held = mc_.thePlayer?.heldItem
-                        if (held != null && !held.unlocalizedName.lowercase().contains("bow")) {
-                            Inventory.setInvItem("sword")
-                        }
-                        // never swing right away, and not at all while backing off to heal
+                        // keep aiming until after the hook has actually been launched
                         TimeUtils.setTimeout(fun () {
-                            if (seq == Adaptive.rodSeq && StateManager.state == StateManager.States.PLAYING && !Adaptive.isRetreating()) {
-                                Mouse.startLeftAC()
+                            if (seq == Adaptive.rodSeq) {
+                                Mouse.setUsingProjectile(false)
+                                Mouse.rodAiming = false
                             }
-                        }, RandomUtils.randomIntInRange(30, 60))
+                        }, RandomUtils.randomIntInRange(60, 80))
+
+                        // fast mode reels in with the next click, which can't come earlier than 200 ms after the cast
+                        val earliest = if (fast) castAt + 210 else castAt + 50
+                        val deadline = maxOf(castAt + maxOf(r + 20, flightMs + 55), earliest)
+
+                        // wait for the hook to connect or miss, then pull back
+                        switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE)) {
+                            if (fast) {
+                                // stay on the rod and reel the hook in, the next cast can go out right away.
+                                // whoever is in charge switches back to the sword when the rod phase is over
+                                reelIn(seq)
+                            } else {
+                                val held = mc_.thePlayer?.heldItem
+                                if (held != null && !held.unlocalizedName.lowercase().contains("bow")) {
+                                    Inventory.setInvItem("sword")
+                                }
+                                // never swing right away, and not at all while backing off to heal
+                                TimeUtils.setTimeout(fun () {
+                                    if (seq == Adaptive.rodSeq && StateManager.state == StateManager.States.PLAYING && !Adaptive.isRetreating()) {
+                                        Mouse.startLeftAC()
+                                    }
+                                }, RandomUtils.randomIntInRange(30, 60))
+                            }
+                        }
                     }
                 }
-            }, RandomUtils.randomIntInRange(15, 30))
+            }, switchWait)
         }, RandomUtils.randomIntInRange(3, 10))
+    }
+
+    private fun reelIn(seq: Int) {
+        if (seq != Adaptive.rodSeq) return
+        if (mc_.thePlayer?.fishEntity == null) return // already gone
+        if (Mouse.rClickDown || System.currentTimeMillis() - Mouse.lastRClickAt < 210) {
+            TimeUtils.setTimeout(fun () { reelIn(seq) }, 8)
+            return
+        }
+        Mouse.rClick(RandomUtils.randomIntInRange(60, 80))
+    }
+
+    private fun whenClickReady(seq: Int, then: () -> Unit) {
+        if (seq != Adaptive.rodSeq) return
+        if (System.currentTimeMillis() - Mouse.lastRClickAt >= 210) {
+            then()
+        } else {
+            TimeUtils.setTimeout(fun () { whenClickReady(seq, then) }, 8)
+        }
     }
 
     /**
@@ -83,11 +119,32 @@ interface Rod {
      */
     fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
         val hasRod = Inventory.countHotbar("rod") > 0
+
+        // after a sword burst: back off to get spacing back, then the gate takes over and rods again
+        if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
+            Mouse.startTracking()
+            Mouse.stopLeftAC()
+            Movement.stopForward()
+            Movement.startBackward()
+            Combat.startRandomStrafe(300, 700)
+            return true
+        }
+        if (Tactics.consumeDisengageEnded()) {
+            Movement.stopBackward()
+        }
+
         if (!Tactics.gateActive(distance, combo, opponentCombo, hasRod)) {
             if (Tactics.consumeGateReleased()) {
                 Combat.stopRandomStrafe()
                 Movement.clearLeftRight()
                 Movement.stopBackward()
+            }
+            // fast rod mode keeps the rod in hand, so go back to the sword once the rod phase is over
+            val held = player.heldItem
+            if (held != null && held.unlocalizedName.lowercase().contains("rod") && !Mouse.isUsingProjectile() &&
+                !Mouse.rClickDown && System.currentTimeMillis() - Adaptive.lastRodCast > 150) {
+                Inventory.setInvItem("sword")
+                Mouse.startLeftAC()
             }
             return false
         }

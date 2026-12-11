@@ -171,6 +171,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Fast Rod Spam",
+        description = "Keep the rod in hand and reel it back in with a right click instead of switching to the sword between casts. Much faster. Turn it off if your rod loses durability.",
+        category = "Combat",
+    )
+    var fastRod = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Adaptive Learning",
         description = "The bot learns from each fight (strafe timing, rod lead) and remembers opponents between games.",
         category = "Combat",
