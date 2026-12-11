@@ -65,6 +65,12 @@ object Combat {
 
     private fun randomStrafeFunc() {
         if (randomStrafe) {
+            // never flip direction while a cast is being aimed or thrown: our own sideways motion changes under the
+            // aim and the hook goes where the aim was a moment ago. check again right after the cast window instead
+            if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
+                TimeUtils.setTimeout(this::randomStrafeFunc, 70)
+                return
+            }
             var delay = nextStrafeDelay()
             val bias = Tactics.edgeBias()
             val aimed = Tactics.opponentAimedAtUs()

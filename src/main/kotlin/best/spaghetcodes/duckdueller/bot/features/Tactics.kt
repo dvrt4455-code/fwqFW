@@ -294,6 +294,7 @@ object Tactics {
         beingComboed = false
         Mouse.setBlocking(false)
         gateChangedAt = 0L
+        gateOffSince = 0L
         inMelee = false
         lastRodMiss = 0L
         meleeLockUntil = 0L
@@ -370,6 +371,7 @@ object Tactics {
             DebugLog.event("rod gate ${if (on) "ON" else "OFF"} ($gateWhy)")
         }
         if (wasGate && !on) gateReleased = true
+        if (on) gateOffSince = 0L else if (gateOffSince == 0L) gateOffSince = now
         wasGate = on
         return on
     }
@@ -381,6 +383,7 @@ object Tactics {
     }
 
     @Volatile var gateWhy = ""
+    @Volatile private var gateOffSince = 0L
 
     // The one rule that decides rod or sword by distance, with a gap between going in and coming out so a distance
     // hovering around a number can't flip it: inside MELEE_ENTER the bot swings (sword only, no rodding), and it
@@ -449,7 +452,9 @@ object Tactics {
         if (inMelee) return off("melee range, swinging")
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
-        if (adv >= 2) return off("has advantage ($adv)")
+        // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again
+        val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > 1600L && combo < 2 && distance > MELEE_EXIT
+        if (adv >= 2 && !swordOnlyTooLong) return off("has advantage ($adv)")
         if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
         if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")

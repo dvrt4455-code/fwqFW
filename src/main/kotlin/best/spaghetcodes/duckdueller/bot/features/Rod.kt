@@ -49,7 +49,7 @@ interface Rod {
             val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(15, 30)
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
-                waitForRodAim(seq, System.currentTimeMillis() + 140) {
+                waitForRodAim(seq, System.currentTimeMillis() + 100) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
                         if (opponentInMelee()) {
@@ -88,7 +88,7 @@ interface Rod {
                         // fast mode drops the hook by flicking to another hotbar slot and back (no reel click, no
                         // durability loss, and no extra 200 ms click delay), so it can go as soon as the hook is done
                         // the hook needs a few ticks to be thrown, and a use click is only sent on the next tick: don't drop it before
-                        val earliest = castAt + 170
+                        val earliest = castAt + 140
                         val deadline = maxOf(castAt + maxOf(r + 20, flightMs + 55), earliest)
 
                         // wait for the hook to connect or miss, then pull back
@@ -283,9 +283,10 @@ interface Rod {
             }
         } else {
             // close enough: no advantage, so don't keep pushing in. let go of W and move with A and D, the rod does
-            // the work (they come to us, or the next cast lands)
-            Movement.stopBackward()
+            // the work (they come to us, or the next cast lands). when they are right at the edge of sword range and
+            // we have nothing going, step back as well (S with a strafe) to keep the room a rod needs
             Movement.stopForward()
+            if (distance < 5.2f && Tactics.advantageScore < 1) Movement.startBackward() else Movement.stopBackward()
             Combat.startRandomStrafe(200, 600)
         }
 

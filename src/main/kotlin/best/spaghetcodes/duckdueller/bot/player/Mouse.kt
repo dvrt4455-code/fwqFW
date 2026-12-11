@@ -457,14 +457,27 @@ object Mouse {
      * the pitch that puts the hook at the target's body height at the target's distance, and leads a moving target
      * by the hook's flight time.
      */
+    private var selfVelX = 0.0
+    private var selfVelZ = 0.0
+    private var selfVelAt = 0L
+
     private fun solveRodAim(player: EntityPlayer, target: Entity): FloatArray? {
         val yawRad = Math.toRadians(player.rotationYaw.toDouble())
         // the hook leaves from where we will be when the click lands (a couple of ticks from now), not from where
         // we are standing while we aim
-        val selfAhead = 2.0
-        val sx = player.posX + (player.posX - player.prevPosX) * selfAhead - cos(yawRad) * 0.16
+        // our own motion is smoothed: a strafe flip changes the raw per-tick velocity from one tick to the next, which
+        // used to make the aim point jump sideways right when the cast went out
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - selfVelAt > 250) { selfVelX = player.posX - player.prevPosX; selfVelZ = player.posZ - player.prevPosZ }
+        else if (nowMs - selfVelAt > 15) {
+            selfVelX += ((player.posX - player.prevPosX) - selfVelX) * 0.3
+            selfVelZ += ((player.posZ - player.prevPosZ) - selfVelZ) * 0.3
+        }
+        selfVelAt = nowMs
+        val selfAhead = 1.6
+        val sx = player.posX + selfVelX.coerceIn(-0.3, 0.3) * selfAhead - cos(yawRad) * 0.16
         val sy = player.posY + player.eyeHeight - 0.1
-        val sz = player.posZ + (player.posZ - player.prevPosZ) * selfAhead - sin(yawRad) * 0.16
+        val sz = player.posZ + selfVelZ.coerceIn(-0.3, 0.3) * selfAhead - sin(yawRad) * 0.16
 
         // target velocity per tick, clamped so a single odd frame can't throw the aim off
         val model = OpponentModel.leadVelocity()
