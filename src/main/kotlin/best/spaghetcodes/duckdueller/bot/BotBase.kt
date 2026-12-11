@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
 import best.spaghetcodes.duckdueller.bot.features.LossReview
+import best.spaghetcodes.duckdueller.bot.features.OpeningPath
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.EntityUtils
@@ -105,6 +106,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Called when the game starts
      */
     protected open fun onGameStart() {}
+
+    /**
+     * Whether this mode should do random A/D taps when running out of spawn (see OpeningPath).
+     */
+    protected open fun randomOpening(): Boolean = true
 
     /**
      * Called when the game ends
@@ -300,6 +306,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     fun onAttackEntityEvent(ev: AttackEntityEvent) {
         if (toggled() && ev.entity == mc.thePlayer) {
             attackedID = ev.target.entityId
+            OpeningPath.stop() // first swing means the fight has started
         }
     }
 
@@ -310,6 +317,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             onTick()
             // none of the extras may ever take the rest of the tick (requeueing, state handling) down with them
             safely("adaptive") { Adaptive.tick(mc.thePlayer, opponent) }
+            safely("opening path") { OpeningPath.tick(mc.thePlayer, opponent) }
             if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && mc.theWorld != null) {
                 safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
                 opponent?.let {
@@ -446,6 +454,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             if (toggled()) {
                 resetVars()
                 LobbyMovement.stop()
+                OpeningPath.stop()
                 Movement.clearAll()
                 Combat.stopRandomStrafe()
                 Mouse.stopLeftAC()
@@ -542,6 +551,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponentTimer = TimeUtils.setInterval(this::bakery, 0, 500)
             }, quickRefresh)
 
+            safely("opening path") { if (randomOpening()) OpeningPath.start() else OpeningPath.stop() }
             onGameStart()
         }
     }
@@ -551,6 +561,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             // whatever goes wrong while cleaning up, the requeue below must still happen
             ChatUtils.info("Game over, requeueing...")
             DebugLog.endGame()?.let { ChatUtils.info("Debug log saved: config/duckdueller-debug/$it") }
+            safely("opening path") { OpeningPath.stop() }
             safely("game end") { onGameEnd() }
             safely("reset") { resetVars() }
 

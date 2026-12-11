@@ -44,6 +44,9 @@ class Sumo : BotBase("/play duels_sumo_duel") {
         LobbyMovement.stop()
     }
 
+    // sumo spawns are close together on a small platform, sidestepping could walk off the edge
+    override fun randomOpening(): Boolean = false
+
     override fun onGameStart() {
         LobbyMovement.stop()
         Movement.startSprinting()
