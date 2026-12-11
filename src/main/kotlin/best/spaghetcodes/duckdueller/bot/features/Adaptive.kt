@@ -96,7 +96,7 @@ object Adaptive {
      */
     fun backupChance(): Double = if (enabled() && inFight) playBackup[playArm] else 1.0
 
-    fun farCast(): Float = if (enabled() && inFight) playFar[playArm] else 14f
+    fun farCast(): Float = (if (enabled() && inFight) playFar[playArm] else 14f) + LossReview.castRangeAdd.toFloat()
 
     fun gateReleaseMs(): Long {
         return if (enabled() && inFight) styleWindows[styleArm] else 1500L

@@ -133,6 +133,7 @@ object OpponentModel {
         // we just got hurt with their hook next to us: that was a rod hit
         if (me.hurtTime > prevMyHurt && me.hurtTime >= 8 && now - lastHookNear < 400) {
             rodsTakenAt.addLast(now)
+            LossReview.rodded()
             rodderCount[currentName] = (rodderCount[currentName] ?: 0) + 1
         }
         prevMyHurt = me.hurtTime

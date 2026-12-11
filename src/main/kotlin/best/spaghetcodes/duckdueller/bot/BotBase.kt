@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.bot
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.LossReview
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.EntityUtils
@@ -156,12 +157,14 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (entity != null) {
                             if (entity.entityId == attackedID) {
                                 attackedID = -1
+                                if (mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) LossReview.swordHit()
                                 DebugLog.event("we hit them (held ${mc.thePlayer?.heldItem?.unlocalizedName})")
                                 onAttack()
                                 combo++
                                 opponentCombo = 0
                                 ticksSinceHit = 0
                             } else if (mc.thePlayer != null && entity.entityId == mc.thePlayer.entityId) {
+                                LossReview.hitTaken()
                                 DebugLog.event("they hit us")
                                 onAttacked()
                                 combo = 0
@@ -201,11 +204,13 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                     val p = ChatUtils.removeFormatting(packet.message.unformattedText).split("won")[0].trim()
                                     if (unformatted.contains(mc.thePlayer.displayNameString.lowercase())) {
                                         Session.recordWin()
+                                        LossReview.won()
                                         winner = mc.thePlayer.displayNameString
                                         loser = lastOpponentName
                                         iWon = true
                                     } else {
                                         Session.recordLoss()
+                                        safely("loss review") { LossReview.lost(lastOpponentName) }
                                         ChatUtils.info("Adding $p to the list of players to dodge...")
                                         playersLost.add(p)
                                         winner = p
@@ -309,6 +314,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponent?.let {
                     safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
                     safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
+                    safely("loss review") { LossReview.tick(mc.thePlayer, it) }
                     safely("debug log") { DebugLog.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo, opponentCombo) }
                     safely("jump reset") { Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                 }
@@ -522,6 +528,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         if (toggled()) {
             Tactics.reset()
             DebugLog.startGame()
+            LossReview.startMatch()
             if (DuckDueller.config?.sendStartMessage == true) {
                 TimeUtils.setTimeout(fun () {
                     ChatUtils.sendAsPlayer("/ac " + (DuckDueller.config?.startMessage ?: "glhf!"))

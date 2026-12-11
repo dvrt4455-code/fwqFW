@@ -324,6 +324,7 @@ object Tactics {
             fightUntil = now + 2500
             DebugLog.event("rod missed $missStreak in a row, fighting for 2.5s")
         }
+        LossReview.rodMiss()
         DebugLog.event("rod MISSED")
         lastRodMiss = now
     }
@@ -337,6 +338,7 @@ object Tactics {
         fightUntil = 0L
         lastRodHit = now
         if (distance <= CLOSE_HIT_DISTANCE) lastCloseRodHit = now
+        LossReview.rodHit()
         DebugLog.event("ROD HIT at ${"%.2f".format(distance)}")
     }
 
@@ -405,8 +407,9 @@ object Tactics {
     // The one rule that decides rod or sword by distance, with a gap between going in and coming out so a distance
     // hovering around a number can't flip it: inside MELEE_ENTER the bot swings (sword only, no rodding), and it
     // stays swinging until they are further than MELEE_EXIT. Outside that it rods unless it already has the advantage.
-    const val MELEE_ENTER = 3.4f
-    const val MELEE_EXIT = 4.4f
+    // (the enter distance is nudged by what the loss review learned, the gap to the exit distance stays 1 block)
+    val MELEE_ENTER: Float get() = 3.4f + LossReview.meleeEnterAdd.toFloat()
+    val MELEE_EXIT: Float get() = MELEE_ENTER + 1.0f
     @Volatile var inMelee = false
 
     fun updateMelee(distance: Float) {
@@ -475,7 +478,7 @@ object Tactics {
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
         // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again
-        val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > 1600L && combo < 2 && distance > MELEE_EXIT
+        val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
         if (adv >= 2 && !swordOnlyTooLong) return off("has advantage ($adv)")
         if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
