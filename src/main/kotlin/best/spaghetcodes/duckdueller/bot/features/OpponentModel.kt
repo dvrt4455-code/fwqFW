@@ -37,6 +37,13 @@ object OpponentModel {
     var incomingHook = false
         private set
 
+    // ---- movement prediction for the rod ----
+    private var smoothVx = 0.0
+    private var smoothVz = 0.0
+    private var lastUx = 0.0
+    private var lastUz = 1.0
+    private var samples = 0
+
     var fleeing = false
         private set
     var standing = false
@@ -60,6 +67,9 @@ object OpponentModel {
         rodOut = false
         blocking = false
         rodsTakenAt.clear()
+        smoothVx = 0.0
+        smoothVz = 0.0
+        samples = 0
         lastHookNear = 0L
         prevMyHurt = 0
         wasIncoming = false
@@ -120,6 +130,13 @@ object OpponentModel {
         val uz = me.posZ - opp.posZ
         val dist = max(sqrt(ux * ux + uz * uz), 0.1)
 
+        // smoothed velocity, a single tick of movement is too noisy to aim with
+        smoothVx = smoothVx * 0.55 + mx.coerceIn(-0.4, 0.4) * 0.45
+        smoothVz = smoothVz * 0.55 + mz.coerceIn(-0.4, 0.4) * 0.45
+        lastUx = ux / dist
+        lastUz = uz / dist
+        samples++
+
         // component of their movement pointing away from us
         val away = -(mx * ux + mz * uz) / dist
         radial = radial * 0.8 + away * 0.2
@@ -144,6 +161,24 @@ object OpponentModel {
         blocking = opp.isBlocking
 
         trackRods(me, opp, now)
+    }
+
+    /**
+     * Where the opponent is heading, as a velocity (blocks/tick) to lead the rod with. Movement toward or away from
+     * us is led fully (the hook is flying that way too, so it is easy to predict), but sideways movement is damped by
+     * how often they change direction: a player who flips A/D every half second is probably about to reverse, so
+     * leading him by the full flight time throws the hook into empty space behind him.
+     */
+    fun leadVelocity(): DoubleArray? {
+        if (samples < 4) return null
+        // split into the part along the line to us and the sideways part
+        val rad = smoothVx * lastUx + smoothVz * lastUz
+        val lx = smoothVx - rad * lastUx
+        val lz = smoothVz - rad * lastUz
+        var lateral = 1.0 - (strafeRate / 5.0).coerceAtMost(0.6)
+        if (standing) lateral = 1.0
+        // a bigger adaptive scale is applied by the caller on top of this
+        return doubleArrayOf(rad * lastUx + lx * lateral, rad * lastUz + lz * lateral)
     }
 
     /** extra blocks to the distance it casts from: reach them when they are running, or sitting behind a block */

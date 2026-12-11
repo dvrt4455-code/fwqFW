@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
@@ -376,13 +377,17 @@ object Mouse {
      */
     private fun solveRodAim(player: EntityPlayer, target: Entity): FloatArray? {
         val yawRad = Math.toRadians(player.rotationYaw.toDouble())
-        val sx = player.posX - cos(yawRad) * 0.16
+        // the hook leaves from where we will be when the click lands (a couple of ticks from now), not from where
+        // we are standing while we aim
+        val selfAhead = 2.0
+        val sx = player.posX + (player.posX - player.prevPosX) * selfAhead - cos(yawRad) * 0.16
         val sy = player.posY + player.eyeHeight - 0.1
-        val sz = player.posZ - sin(yawRad) * 0.16
+        val sz = player.posZ + (player.posZ - player.prevPosZ) * selfAhead - sin(yawRad) * 0.16
 
         // target velocity per tick, clamped so a single odd frame can't throw the aim off
-        val vx = (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
-        val vz = (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
+        val model = OpponentModel.leadVelocity()
+        val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
+        val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
         val aimY = target.posY + target.height * 0.5
 
         rodFlightTicks = -1.0
@@ -392,7 +397,7 @@ object Mouse {
         var solved = false
 
         for (i in 0 until 3) {
-            val lead = flight * Adaptive.rodLeadScale() // usually less than the full lead, players change direction a lot
+            val lead = flight * Adaptive.rodLeadScale() + 2.0 * Adaptive.rodLeadScale() // usually less than the full lead, players change direction a lot
             val dx = (target.posX + vx * lead) - sx
             val dz = (target.posZ + vz * lead) - sz
             val horiz = sqrt(dx * dx + dz * dz)
