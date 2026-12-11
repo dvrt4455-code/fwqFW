@@ -1094,7 +1094,11 @@ object Tactics {
     fun comboBreakerNow(me: EntityPlayer, rawDistance: Float): Boolean {
         val now = System.currentTimeMillis()
         if (opponentComboNow < 1 || now - lastHitTaken > 1200) return false
-        if (rawDistance < theirReach() - 0.3f || rawDistance > 7f) return false
+        // knocked out of OUR reach (we can't hit back from here) and not too far: rod them. the moments right after
+        // their hit are the best: for about 10 ticks their next hit can't hurt us, so the cast has time. (this used
+        // to wait until we were outside THEIR reach, which with the lag reach was only 5.7-7 blocks: in a combo the
+        // bot sat at 3.5-5.7 neither rodding nor swinging)
+        if (rawDistance <= ourReach() + 0.2f || rawDistance > 8f) return false
         if (me.fishEntity != null || Mouse.rodAiming || Mouse.isUsingProjectile() || now - Mouse.lastRClickAt < 200) return false
         return (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
     }
@@ -1364,6 +1368,27 @@ object Tactics {
             openedWithRod = false
             DebugLog.event("they turned it around: back to rod first")
         }
+    }
+
+    /**
+     * The hard rod-first rule, checked on every single attack click: no sword hit goes out unless our rod has opened
+     * this fight, or they are hitting us (we always hit back), or we have a big health lead. Modes without a rod
+     * (Sumo, Boxing) aren't affected.
+     */
+    private var lastHeldBackLog = 0L
+    fun attackAllowed(): Boolean {
+        val now = System.currentTimeMillis()
+        if (openedWithRod || rodAdvantageLive(4f)) return true
+        if (now - lastHitTaken < 1500 || beingComboed) return true
+        if (bigHpLead()) return true
+        val me = DuckDueller.mc.thePlayer ?: return true
+        val hasRod = (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
+        if (!hasRod) return true
+        if (now - lastHeldBackLog > 1000) {
+            lastHeldBackLog = now
+            DebugLog.event("swing held back: no rod hit yet this fight")
+        }
+        return false
     }
 
     /** we have less health than them (by a heart or more): play it even safer */

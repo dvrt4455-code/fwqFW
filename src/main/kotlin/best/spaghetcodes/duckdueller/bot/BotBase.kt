@@ -27,6 +27,7 @@ import net.minecraft.network.play.server.S19PacketEntityStatus
 import net.minecraft.network.play.server.S12PacketEntityVelocity
 import net.minecraft.network.play.server.S3EPacketTeams
 import net.minecraft.network.play.server.S45PacketTitle
+import net.minecraft.network.play.server.S08PacketPlayerPosLook
 import net.minecraft.util.EnumChatFormatting
 import net.minecraftforge.client.event.ClientChatReceivedEvent
 import net.minecraftforge.event.entity.EntityJoinWorldEvent
@@ -179,6 +180,18 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                 opponentCombo++
                             }
                         }
+                    }
+                }
+                is S08PacketPlayerPosLook -> { // the server moved us: in a fight that is a lag back. record what we were doing
+                    val p = mc.thePlayer
+                    if (p != null && StateManager.state == StateManager.States.PLAYING) {
+                        val gs = mc.gameSettings
+                        val keys = (if (gs.keyBindForward.isKeyDown) "W" else "-") + (if (gs.keyBindBack.isKeyDown) "S" else "-") +
+                            (if (gs.keyBindLeft.isKeyDown) "A" else "-") + (if (gs.keyBindRight.isKeyDown) "D" else "-") +
+                            (if (gs.keyBindJump.isKeyDown) "J" else "-") + (if (p.isSprinting) "s" else "-")
+                        DebugLog.event("LAGBACK by server: hurt=${p.hurtTime} sinceHit=${System.currentTimeMillis() - Tactics.lastHitTaken}ms " +
+                            "keys=$keys ground=${p.onGround} using=${p.isUsingItem} held=${p.heldItem?.unlocalizedName} " +
+                            "blocking=${Mouse.isBlocking()} rodAim=${Mouse.rodAiming} AC=${Mouse.leftACOn()}")
                     }
                 }
                 is S12PacketEntityVelocity -> { // knockback on us: the only exact moment for a jump reset

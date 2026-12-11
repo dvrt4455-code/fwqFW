@@ -175,7 +175,7 @@ object Mouse {
     }
 
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked()) {
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked() && Tactics.attackAllowed()) {
             DuckDueller.mc.thePlayer.swingItem()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {

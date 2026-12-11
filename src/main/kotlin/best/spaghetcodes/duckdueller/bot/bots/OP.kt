@@ -181,7 +181,20 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
                 // no rod advantage: only swing back when they are really in our reach, never start swinging early
-                if (distance <= Tactics.ourReach() && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
+                // rod first, even up close: no rod hit yet and they aren't hitting us -> rod them from here (a close
+                // rod is easy to land), then the sword. being hit: swing back, a little beyond our usual reach (their
+                // hits land from further on this server, so do ours)
+                val hitBack = Tactics.underAttack(distance) || System.currentTimeMillis() - Tactics.lastHitTaken < 1500
+                if (!hitBack && !Tactics.rodAdvantageLive(distance) && !Tactics.openedWithRod && Inventory.countHotbar("rod") > 0 &&
+                    distance >= 2.0f && mc.thePlayer.fishEntity == null && !Mouse.rodAiming && !Mouse.isUsingProjectile() &&
+                    System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast > 450) {
+                    Mouse.stopLeftAC()
+                    DebugLog.event("close rod at ${"%.2f".format(distance)}: no rod hit yet")
+                    useRod()
+                    return
+                }
+                val swingRange = if (hitBack) Tactics.ourReach() + 0.6f else Tactics.ourReach()
+                if (distance <= swingRange && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
                 return
             }
 
