@@ -593,7 +593,10 @@ object Tactics {
         val prev = lastMeleeKbAt
         lastMeleeKbAt = now
         val comboOnUs = prev > 0 && now - prev < 1500 && lastSwordHit < prev
-        if (!comboOnUs || now - lastJumpReset < 1000) return
+        // the first hit of a combo is the one to reset: they are sprinting into us, and less knockback keeps us in
+        // range to hit straight back instead of being carried into their next hit
+        val sprintHit = opp.isSprinting && OpponentModel.approachSpeed() > 0.08
+        if (!(comboOnUs || sprintHit) || now - lastJumpReset < 800) return
         if (!me.onGround || !Movement.forward() || Mouse.isUsingProjectile() || Mouse.rodAiming) return
 
         val r0 = (jrGood[0] + 1) / (jrTried[0] + 2)
@@ -918,6 +921,24 @@ object Tactics {
 
     fun pressingForRod(): Boolean = System.currentTimeMillis() < rodPressUntil && !inDisadvantage()
     fun backingOffAfterPress(): Boolean = System.currentTimeMillis() < rodBackOffUntil
+
+    // ---------- the combo breaker ----------
+
+    @Volatile var fastCastUntil = 0L
+
+    /**
+     * They have just hit us and are chasing to keep the combo going, and their knockback has put us a step outside
+     * their reach: this is THE moment for the rod. A hook that lands as they run back in knocks them back and kills
+     * their sprint, and the combo is over. The bot throws it right away (short aim wait) instead of pulling the sword
+     * and walking into their next hit.
+     */
+    fun comboBreakerNow(me: EntityPlayer, rawDistance: Float): Boolean {
+        val now = System.currentTimeMillis()
+        if (opponentComboNow < 1 || now - lastHitTaken > 1200) return false
+        if (rawDistance < theirReach() - 0.3f || rawDistance > 7f) return false
+        if (me.fishEntity != null || Mouse.rodAiming || Mouse.isUsingProjectile() || now - Mouse.lastRClickAt < 200) return false
+        return (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
+    }
 
     // ---------- the rod switch rule ----------
 

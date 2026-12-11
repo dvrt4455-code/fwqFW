@@ -62,7 +62,8 @@ interface Rod {
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
                 // the aim is usually already there (pre-aimed while rodding), so this rarely waits
-                waitForRodAim(seq, System.currentTimeMillis() + 110) {
+                val aimWait = if (System.currentTimeMillis() < Tactics.fastCastUntil) 40L else 110L
+                waitForRodAim(seq, System.currentTimeMillis() + aimWait) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
                         if (opponentInMelee()) {
@@ -276,6 +277,23 @@ interface Rod {
             return true
         }
         if (Tactics.consumeHitAndBackEnded()) Movement.stopBackward()
+
+        // combo breaker: they just hit us and chase, we are a step outside their reach -> rod right now, before the
+        // sword-first check would pull the sword and walk us into their next hit
+        if (Tactics.comboBreakerNow(player, rawDistance)) {
+            DebugLog.event("COMBO BREAKER rod at ${"%.2f".format(rawDistance)}")
+            Tactics.fastCastUntil = System.currentTimeMillis() + 400
+            useRod()
+            if (Mouse.rodAiming) {
+                Tactics.engageSeq = Adaptive.rodSeq
+                Tactics.engageCastUntil = System.currentTimeMillis() + 350 // hold the rod for the throw, extended over its flight
+                Mouse.rodPreAim = true
+                Mouse.startTracking()
+                Movement.stopForward()
+                Combat.startRandomStrafe(150, 350)
+                return true
+            }
+        }
 
         // the first decision every tick: they are about to be in reach and no hook lands first -> sword out right now,
         // whatever the rod was doing. the gate then sees the melee lock and hands over to the sword fight
