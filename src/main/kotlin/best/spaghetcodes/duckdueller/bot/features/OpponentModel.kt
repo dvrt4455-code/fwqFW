@@ -44,6 +44,9 @@ object OpponentModel {
     private var lastUz = 1.0
     private var samples = 0
 
+    private var prevDist = -1.0
+    private var distRate = 0.0 // blocks per tick, negative = closing
+
     var fleeing = false
         private set
     var standing = false
@@ -70,11 +73,22 @@ object OpponentModel {
         smoothVx = 0.0
         smoothVz = 0.0
         samples = 0
+        prevDist = -1.0
+        distRate = 0.0
         lastHookNear = 0L
         prevMyHurt = 0
         wasIncoming = false
         rodsTaken = 0
         incomingHook = false
+    }
+
+    /**
+     * The distance to judge melee decisions by: when the gap is closing, where it will be about 5 ticks from now
+     * (a cast takes about that long), otherwise the real distance.
+     */
+    fun effectiveDistance(distance: Float): Float {
+        if (distRate >= 0.0 || samples < 4) return distance
+        return (distance + distRate * 5.0).toFloat().coerceAtLeast(0f).coerceAtMost(distance)
     }
 
     /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */
@@ -139,6 +153,8 @@ object OpponentModel {
         lastUx = ux / dist
         lastUz = uz / dist
         samples++
+        if (prevDist >= 0) distRate = distRate * 0.5 + (dist - prevDist) * 0.5
+        prevDist = dist
 
         // component of their movement pointing away from us
         val away = -(mx * ux + mz * uz) / dist

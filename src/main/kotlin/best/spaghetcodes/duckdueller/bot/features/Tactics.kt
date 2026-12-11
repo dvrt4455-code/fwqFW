@@ -31,7 +31,8 @@ object Tactics {
     private const val CLOSE_HIT_DISTANCE = 5.5f
 
     // inside this distance a sword hit is possible, no need to rod first
-    const val SWORD_RANGE = 3.5f
+    // measured on the predicted distance a few ticks ahead, so a sprinting opponent counts as in range before he is
+    const val SWORD_RANGE = 4.0f
 
     // with the sword out the bot keeps swinging up to this far, even a bit out of reach (the swing costs nothing and
     // the hit lands as soon as they step in)
@@ -64,10 +65,10 @@ object Tactics {
         val noAdvantage = now - lastCloseRodHit > 1400L && combo < 2
         if (hasRod && noAdvantage && !underAttack(distance)) {
             if (now < backupUntil) {
-                if (distance >= 4.2f) backupUntil = 0L else on = true
-            } else if (distance <= SWORD_RANGE && now - lastBackup > 2500) {
+                if (distance >= 5.0f) backupUntil = 0L else on = true
+            } else if (distance <= SWORD_RANGE && now - lastBackup > 1500) {
                 // decide once per entry into melee, most of the time it backs up, sometimes it just trades
-                if (Math.random() < 0.7) {
+                if (Math.random() < 1.0) { // always: get a rod advantage before any sword fight
                     lastBackup = now
                     backupUntil = now + 450 + (Math.random() * 350).toLong()
                     on = true
@@ -90,7 +91,7 @@ object Tactics {
     }
 
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
-    fun underAttack(distance: Float): Boolean = beingComboed && distance < 4.2f
+    fun underAttack(distance: Float): Boolean = beingComboed && distance < 4.6f
 
     // ---------- block hitting ----------
 
@@ -102,7 +103,7 @@ object Tactics {
     fun blockHitTick(me: EntityPlayer, distance: Float) {
         val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val busy = Mouse.isUsingProjectile() || Mouse.rodAiming || Mouse.rClickDown || Mouse.isUsingPotion()
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= SWORD_RANGE
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.5f
         Mouse.setBlocking(want)
     }
 
@@ -177,7 +178,7 @@ object Tactics {
         var on = false
         if (hasRod) {
             if (now < disengageUntil) {
-                if (distance >= 4.0f) disengageUntil = 0L else on = true
+                if (distance >= 5.0f) disengageUntil = 0L else on = true
             } else {
                 // the sword burst has run its course (how long that is gets learned) and nothing is going on
                 val burstOver = lastCloseRodHit > 0 && now - lastCloseRodHit > Adaptive.gateReleaseMs() + 600

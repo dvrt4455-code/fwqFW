@@ -227,7 +227,7 @@ object Mouse {
             val t = System.currentTimeMillis()
             if (busySince == 0L) {
                 busySince = t
-            } else if (t - busySince > 3500) {
+            } else if (t - busySince > 1400) {
                 rodAiming = false
                 _usingProjectile = false
                 busySince = 0L

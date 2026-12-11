@@ -161,13 +161,15 @@ interface Rod {
      * the rod connects, strafes with A and D, steps in or out with W and S only to stay in range, and rods.
      * Returns true while it is in control, the caller should skip its normal logic then.
      */
-    fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
+    fun rodGateTick(player: EntityPlayer, rawDistance: Float, combo: Int, opponentCombo: Int): Boolean {
+        // a sprinting opponent closes a block in the time a cast takes, so judge by where he will be in a moment
+        val distance = OpponentModel.effectiveDistance(rawDistance)
         val hasRod = Inventory.countHotbar("rod") > 0
         Tactics.beingComboed = opponentCombo >= 1
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
-        if (Tactics.underAttack(distance) && distance < 3.8f) Tactics.lockMelee(1000)
-        if (distance >= 4.4f) Tactics.meleeLockUntil = 0L
+        if (Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
+        if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
