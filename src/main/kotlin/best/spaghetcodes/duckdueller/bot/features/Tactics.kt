@@ -157,8 +157,8 @@ object Tactics {
         // the kill from wherever a full draw fits before they can reach us
         val approach = OpponentModel.approachSpeed()
         return when {
-            hp <= 4f -> distance >= 8f && (approach < 0.2 || distance >= 12f)   // one arrow kills
-            hp <= 8f -> distance >= 10f && (approach < 0.15 || distance >= 16f) // two arrows
+            hp <= 7f -> distance >= 8f && (approach < 0.2 || distance >= 12f)    // 3.5 hearts or less: an arrow or two ends it
+            hp <= 10f -> distance >= 11f && (approach < 0.15 || distance >= 16f) // 5 hearts or less, from further out
             else -> false
         }
     }
@@ -551,7 +551,10 @@ object Tactics {
             else -> "sword"
         }
 
-        if (kind == "sword") noteTakenCandidate(d, me.health + me.absorptionAmount)
+        if (kind == "sword") {
+            noteTakenCandidate(d, me.health + me.absorptionAmount)
+            lastSwordTakenAt = now
+        }
         when (kind) {
             "sword" -> if (d <= SWING_RANGE) {
                 lastCounter = "hit back"
@@ -1048,6 +1051,7 @@ object Tactics {
             lastCloseRodHit = now
             openedWithRod = true
             fightOpenedAt = now
+            apartSince = 0L
             // nothing rod related may hold the bot back now: the engage hold and the pre-aim end, it goes in
             engageCastUntil = 0L
             rodPressUntil = 0L
@@ -1505,7 +1509,7 @@ object Tactics {
         // fight for the rest of the game after its first rod hit)
         if (openedWithRod) {
             val lastOurs = maxOf(lastSwordHit, fightOpenedAt, lastCloseRodHit)
-            if (lastHitTaken > fightOpenedAt && lastHitTaken > lastSwordHit) {
+            if (lastSwordTakenAt > fightOpenedAt && lastSwordTakenAt > lastSwordHit) {
                 openedWithRod = false
                 DebugLog.event("exchange over (they hit back): rod again")
             } else if (now - lastOurs > 1200) {
@@ -1515,6 +1519,7 @@ object Tactics {
         }
     }
     @Volatile var fightOpenedAt = 0L
+    @Volatile var lastSwordTakenAt = 0L
 
     /**
      * How long after a cast the rod has to stay in hand. Switching items removes the hook on the server, and our

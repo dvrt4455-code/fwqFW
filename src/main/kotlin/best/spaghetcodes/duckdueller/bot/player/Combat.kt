@@ -160,7 +160,10 @@ object Combat {
 
         // pushing in with W while rodding: strafe hard. no pauses, short runs that keep flipping (a player walking
         // straight at someone is the easiest target there is). flips only happen between casts, never mid-aim (above)
-        val pushing = Movement.forward() && (Tactics.pressingForRod() || best.spaghetcodes.duckdueller.bot.features.Brain.rodding()) && dist > 2.5f
+        // their rod out (or a hook of theirs flying) at rod range: they are aiming at where we are going. keep
+        // changing direction, no pauses (combos were mostly their rod landing again and again on a steady strafe)
+        val rodder = (OpponentModel.rodOut || OpponentModel.theirHookOut) && dist in 3.0f..11f
+        val pushing = (Movement.forward() && (Tactics.pressingForRod() || best.spaghetcodes.duckdueller.bot.features.Brain.rodding()) && dist > 2.5f) || rodder
         if (pushing) {
             if (now >= holdUntil || strafeDir == 0 || !(Movement.left() || Movement.right())) {
                 val next = if (strafeDir != 0) -strafeDir else if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1
