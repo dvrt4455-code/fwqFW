@@ -356,6 +356,7 @@ object Adaptive {
 
     private fun startFight(player: EntityPlayer, opponent: EntityPlayer) {
         loadIfNeeded()
+        pending.clear() // a previous fight whose result never came in
         inFight = true
         fightTicks = 0
         currentName = opponent.name.lowercase()
@@ -394,7 +395,7 @@ object Adaptive {
         // score the whole fight: who won, and by how much
         if (fightTicks >= 60) {
             val margin = ((fightDealt - fightTaken) / 10.0).coerceIn(-1.0, 1.0)
-            record("bN", "bS", playArm, (if (lastMyHp > lastOppHp) 1.0 else -1.0) + margin)
+            record("bN", "bS", playArm, -1.0 + margin) // only ever applied if this was a loss
         }
         inFight = false
         castTicks = -1
@@ -428,13 +429,40 @@ object Adaptive {
         }
     }
 
+    // learning only from losses: what happens during a fight is held here, and only written into the profiles
+    // if the fight turns out to be a loss. a win (often against a weaker player) teaches nothing and is dropped
+    private class Pending(val name: String, val nKey: String, val sKey: String, val arm: Int, val reward: Double)
+    private val pending = ArrayList<Pending>()
+    private var pendingSince = 0L
+
     private fun record(nKey: String, sKey: String, arm: Int, reward: Double) {
-        val names = if (currentName.isEmpty()) listOf("*") else listOf(currentName, "*")
+        pending.add(Pending(currentName, nKey, sKey, arm, reward))
+    }
+
+    private fun apply(pnd: Pending) {
+        val names = if (pnd.name.isEmpty()) listOf("*") else listOf(pnd.name, "*")
         for (name in names) {
             val p = profile(name)
-            p[nKey]!![arm] += 1.0
-            p[sKey]!![arm] += reward
+            p[pnd.nKey]!![pnd.arm] += 1.0
+            p[pnd.sKey]!![pnd.arm] += pnd.reward
         }
+    }
+
+    /**
+     * The match result, from the end of game title. Only a loss is learned from: every setting that was in use is
+     * scored with how it went (mostly badly), so next time the bot leans away from what it was doing when it lost.
+     */
+    @Synchronized
+    fun matchResult(won: Boolean) {
+        loadIfNeeded()
+        if (won) {
+            if (pending.isNotEmpty()) ChatUtils.info("Adaptive: won, nothing to learn (${pending.size} notes dropped)")
+        } else if (pending.isNotEmpty()) {
+            for (pnd in pending) apply(pnd)
+            ChatUtils.info("Adaptive: lost, learned from ${pending.size} notes of this fight")
+            save()
+        }
+        pending.clear()
     }
 
     /**

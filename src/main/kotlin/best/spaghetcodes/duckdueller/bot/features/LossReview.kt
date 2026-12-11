@@ -30,6 +30,11 @@ object LossReview {
         var swordPhase = 1600.0  // how long a sword-only stretch lasts before it rods again
         var strafeTempo = 1.0    // multiplier on how long A/D is held: below 1 changes direction faster
         var backupBias = 0.0     // added to the chance of backing up when there is no advantage
+        var engageAdd = 0.0      // added to the distance the engage rod goes out at as they run in
+        var meetBias = 0.0       // ticks of margin: above 0 rods back more often instead of meeting them
+        var prevEngage = 0.0
+        var prevMeet = 0.0
+        var engagePrevSet = false
         var reviews = 0
         var prevOppHpEnd = -1.0
         var prev: DoubleArray? = null // castRange, meleeEnter, swordPhase, strafeTempo, backupBias before the last change
@@ -50,6 +55,8 @@ object LossReview {
     val swordPhaseMs: Double get() = current().swordPhase
     val strafeTempoMul: Double get() = current().strafeTempo
     val backupBiasAdd: Double get() = current().backupBias
+    val engageAdd: Double get() = current().engageAdd
+    val meetBias: Double get() = current().meetBias
 
     private const val RANGE_MIN = -3.0
     private const val RANGE_MAX = 3.0
@@ -83,6 +90,16 @@ object LossReview {
     private var oppFleeTicks = 0
     private var oppHooks = 0
     private var oppPunishes = 0   // they hit us within 1.5 s of our rod hit: they trade well after a rod
+
+    // ---- the engage rod and the meet decision ----
+    private var engageCasts = 0
+    private var engageHits = 0
+    private var engageLate = 0    // they hit us shortly after an engage cast that didn't land: it went out too late
+    private var lastEngageCastAt = 0L
+    private var meets = 0
+    private var meetsWon = 0      // after meeting them, our sword hit came first
+    private var meetsLost = 0     // after meeting them, their hit came first
+    private var pendingMeetAt = 0L
     private var reviews = 0
     private var loaded = false
 
@@ -92,6 +109,8 @@ object LossReview {
         lastRodHitAt = 0L; lastConvertedFor = 0L
         lastMyHp = 20.0; lastOppHp = 20.0
         oppTicks = 0; oppBowTicks = 0; oppBlockTicks = 0; oppFleeTicks = 0; oppHooks = 0; oppPunishes = 0
+        engageCasts = 0; engageHits = 0; engageLate = 0; lastEngageCastAt = 0L
+        meets = 0; meetsWon = 0; meetsLost = 0; pendingMeetAt = 0L
         active = true
     }
 
@@ -113,18 +132,41 @@ object LossReview {
     fun opponentCast() { if (active) oppHooks++ }
 
     fun cast() { if (active) casts++ }
-    fun rodHit() { if (active) { rodHits++; lastRodHitAt = System.currentTimeMillis() } }
+    fun rodHit() {
+        if (!active) return
+        rodHits++
+        lastRodHitAt = System.currentTimeMillis()
+        if (lastEngageCastAt > 0 && lastRodHitAt - lastEngageCastAt < 700) {
+            engageHits++
+            lastEngageCastAt = 0L
+        }
+    }
+    fun engageCast() { if (active) { engageCasts++; lastEngageCastAt = System.currentTimeMillis() } }
+    fun meet() { if (active) { meets++; pendingMeetAt = System.currentTimeMillis() } }
     fun rodMiss() { if (active) misses++ }
     fun rodded() { if (active) roddedUs++ }
     fun hitTaken() {
         if (!active) return
         hitsTaken++
-        if (lastRodHitAt > 0 && System.currentTimeMillis() - lastRodHitAt < 1500) oppPunishes++
+        val now = System.currentTimeMillis()
+        if (lastRodHitAt > 0 && now - lastRodHitAt < 1500) oppPunishes++
+        if (lastEngageCastAt > 0 && now - lastEngageCastAt < 800) {
+            engageLate++
+            lastEngageCastAt = 0L
+        }
+        if (pendingMeetAt > 0 && now - pendingMeetAt < 1500) {
+            meetsLost++
+            pendingMeetAt = 0L
+        }
     }
     fun swordHit() {
         if (!active) return
         swordHits++
         val now = System.currentTimeMillis()
+        if (pendingMeetAt > 0 && now - pendingMeetAt < 1500) {
+            meetsWon++
+            pendingMeetAt = 0L
+        }
         if (lastRodHitAt > 0 && now - lastRodHitAt < 2500 && lastConvertedFor != lastRodHitAt) {
             converted++
             lastConvertedFor = lastRodHitAt
@@ -170,6 +212,7 @@ object LossReview {
             val label = if (t === all) "general" else type
             // was the last change a mistake? the opponent had more health left than after the previous loss
             val pv = t.prev
+            val prevHpEnd = t.prevOppHpEnd // read before it is overwritten below
             if (pv != null && t.prevOppHpEnd >= 0 && lastOppHp > t.prevOppHpEnd + 4.0) {
                 t.castRange = pv[0]; t.meleeEnter = pv[1]; t.swordPhase = pv[2]; t.strafeTempo = pv[3]; t.backupBias = pv[4]
                 for (k in listOf("range", "melee", "phase", "strafe", "backup")) t.frozen[k] = 3
@@ -223,6 +266,36 @@ object LossReview {
                 notes.add("[$label] lost to a runner: backing up less, chasing more")
             }
 
+            // ---- the engage rod and the meet decision (with their own undo) ----
+            if (t.engagePrevSet && prevHpEnd >= 0 && lastOppHp > prevHpEnd + 4.0) {
+                t.engageAdd = t.prevEngage
+                t.meetBias = t.prevMeet
+                t.frozen["engage"] = 3
+                t.frozen["meet"] = 3
+            }
+            val beforeEngage = t.engageAdd
+            val beforeMeet = t.meetBias
+            // engage casts that they ran through before the hook landed: throw it earlier
+            if (engageCasts >= 3 && engageLate * 2 >= engageCasts && free("engage")) {
+                t.engageAdd = (t.engageAdd + 0.4).coerceIn(-1.0, 2.0)
+                notes.add("[$label] $engageLate of $engageCasts engage rods went out too late: throwing them earlier")
+            } else if (engageCasts >= 4 && engageHits * 4 < engageCasts && engageLate * 4 < engageCasts && free("engage")) {
+                // they weren't late, they just missed: from a bit closer the hook has less time to be dodged
+                t.engageAdd = (t.engageAdd - 0.3).coerceIn(-1.0, 2.0)
+                notes.add("[$label] engage rods $engageHits/$engageCasts and not late: throwing them a bit closer")
+            }
+            // meeting them sprinting kept losing the first hit: rod back more often instead
+            if (meets >= 3 && meetsLost > meetsWon && free("meet")) {
+                t.meetBias = (t.meetBias + 1.0).coerceIn(-2.0, 4.0)
+                notes.add("[$label] met them $meets times, lost the first hit $meetsLost times: rodding back more")
+            } else if (meets >= 3 && meetsWon > meetsLost * 2 && free("meet")) {
+                t.meetBias = (t.meetBias - 0.5).coerceIn(-2.0, 4.0)
+                notes.add("[$label] meeting them works ($meetsWon/$meets first hits): meeting more")
+            }
+            t.engagePrevSet = beforeEngage != t.engageAdd || beforeMeet != t.meetBias
+            t.prevEngage = beforeEngage
+            t.prevMeet = beforeMeet
+
             for (k in t.frozen.keys.toList()) t.frozen[k] = (t.frozen[k] ?: 0) - 1
             val after = doubleArrayOf(t.castRange, t.meleeEnter, t.swordPhase, t.strafeTempo, t.backupBias)
             t.prev = if (!before.contentEquals(after)) before else null
@@ -230,7 +303,7 @@ object LossReview {
         }
         save()
 
-        val summary = "Loss review vs $opponentName (looks like a $type): rod $rodHits/$casts, rodded back $roddedUs, rod hits to sword hits $converted/$rodHits, they hit back after our rod $oppPunishes, sword hits $swordHits dealt / $swordTrades taken"
+        val summary = "Loss review vs $opponentName (looks like a $type): rod $rodHits/$casts, rodded back $roddedUs, rod hits to sword hits $converted/$rodHits, they hit back after our rod $oppPunishes, sword hits $swordHits dealt / $swordTrades taken, engage rods $engageHits/$engageCasts ($engageLate late), meets $meetsWon won / $meetsLost lost"
         ChatUtils.info(summary)
         if (notes.isEmpty()) ChatUtils.info("Loss review: nothing stood out, settings unchanged") else notes.forEach { ChatUtils.info("Loss review: $it") }
         DebugLog.event("loss review: $summary | ${notes.joinToString("; ")} | now range=${castRangeAdd} melee=${meleeEnterAdd} phase=${swordPhaseMs} strafe=${strafeTempoMul} backup=${backupBiasAdd}")

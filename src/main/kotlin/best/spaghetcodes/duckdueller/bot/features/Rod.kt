@@ -319,6 +319,7 @@ interface Rod {
         // meet them sprinting with the sword. never stand still (or back up) while they sprint in
         if (Tactics.opponentComing() && rawDistance < 5.8f && rawDistance > Tactics.MELEE_ENTER && !Tactics.inMelee) {
             if (Tactics.rodOrMeet(player, rawDistance) == Tactics.MEET) {
+                LossReview.meet()
                 DebugLog.event("MEET at ${"%.2f".format(rawDistance)}: ${Tactics.meetWhy}")
                 val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod() else Tactics.lockMelee(700)
@@ -420,6 +421,7 @@ interface Rod {
         run {
             Tactics.engageArmed = false
             Tactics.lastEngageAt = now
+            LossReview.engageCast()
             DebugLog.event("ENGAGE rod at ${"%.2f".format(rawDistance)} closing=${"%.2f".format(closing)} trigger=${"%.2f".format(trigger)}")
             useRod()
             Tactics.engageSeq = Adaptive.rodSeq

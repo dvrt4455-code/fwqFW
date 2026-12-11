@@ -71,8 +71,8 @@ object Tactics {
         // delay, aim, the next tick) and then flies at about 1.3 blocks a tick. while that happens the gap shrinks by
         // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
         val c = closing.coerceIn(0.0, 0.9)
-        val d = (3.1 + 3.0 * c) / (1.0 - c / 1.3) + 0.3
-        return d.toFloat().coerceIn(4.2f, 8.0f)
+        val d = (3.1 + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
+        return d.toFloat().coerceIn(4.2f, 9.0f)
     }
 
     @Volatile var lastEngageAt = 0L
@@ -101,7 +101,8 @@ object Tactics {
         val clickWaitMs = (210L - (now - Mouse.lastRClickAt)).coerceAtLeast(0L)
         val readyMs = clickWaitMs + (if (hook != null) 100L else 0L) + (if (held.contains("rod")) 20L else 45L) + 40L
         val landTicks = readyMs / 50.0 + 1.0 + rawDistance / 1.3
-        return if (landTicks + 0.5 < ticksToContact) {
+        // the margin is learned from losses: if meeting them keeps losing the first hit, it rods back more
+        return if (landTicks + 0.5 - LossReview.meetBias < ticksToContact) {
             meetWhy = "rod lands first (${"%.1f".format(landTicks)} < ${"%.1f".format(ticksToContact)} ticks)"
             ROD_BACK
         } else {

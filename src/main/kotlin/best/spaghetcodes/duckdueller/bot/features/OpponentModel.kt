@@ -86,6 +86,7 @@ object OpponentModel {
         strafeRate = 0.0
         rodOut = false
         blocking = false
+        groundY = 0.0
         rodsTakenAt.clear()
         smoothVx = 0.0
         smoothVz = 0.0
@@ -107,6 +108,28 @@ object OpponentModel {
         if (distRate >= 0.0 || samples < 4) return distance
         val ticks = if (distRate < -0.3) 8.0 else 5.0 // a jump sprint closes in fast, look further ahead
         return (distance + distRate * ticks).toFloat().coerceAtLeast(0f).coerceAtMost(distance)
+    }
+
+    // the height they last stood at, so a jump can be followed down to where they will land
+    @Volatile var groundY = 0.0
+
+    /**
+     * Where their feet will be in [ticks] ticks. On the ground that is where they are; in the air (a jump, a sprint
+     * jump, knockback) a player moves by their vertical speed, which then loses 0.08 to gravity and 2% to drag every
+     * tick, until they land back on the height they jumped from.
+     */
+    fun predictY(opp: EntityPlayer, ticks: Double): Double {
+        if (opp.onGround || ticks <= 0.0) return opp.posY
+        var y = opp.posY
+        var vy = (opp.posY - opp.prevPosY).coerceIn(-1.0, 0.6)
+        var t = 0.0
+        while (t < ticks) {
+            vy = (vy - 0.08) * 0.98
+            y += vy
+            if (vy < 0 && y <= groundY) return groundY
+            t += 1.0
+        }
+        return y
     }
 
     /** how fast they are moving toward us, blocks per tick (sprint is about 0.28, sprint jumping about 0.36) */
@@ -229,6 +252,7 @@ object OpponentModel {
         stillTicks = if (abs(mx) + abs(mz) < 0.02) stillTicks + 1 else 0
         standing = stillTicks >= 12
 
+        if (opp.onGround) groundY = opp.posY
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
         oppHoldsSword = held.contains("sword")

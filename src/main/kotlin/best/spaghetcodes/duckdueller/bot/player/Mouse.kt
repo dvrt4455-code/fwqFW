@@ -631,7 +631,7 @@ object Mouse {
         val model = OpponentModel.leadVelocity(horizon)
         val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
         val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
-        val aimY = target.posY + target.height * 0.5
+        val netTicks = networkLeadTicks(player)
 
         // the toward/away part keeps the learned scale. the sideways part is what makes a strafer dodge a rod aimed
         // at where he is: lead it by the full time the hook needs (never less than 85% of it, whatever was learned),
@@ -648,7 +648,9 @@ object Mouse {
         var solved = false
 
         for (i in 0 until 4) {
-            val leadT = flight + launchTicks + 1.0 // the hook is moved first on the server tick after it spawns
+            val leadT = flight + launchTicks + 1.0 + netTicks // + the hook moves first on the server tick after it spawns
+            // their body centre where they will be: follows a jump up and back down to the ground
+            val aimY = (if (target is EntityPlayer) OpponentModel.predictY(target, leadT) else target.posY) + target.height * 0.5
             val bx = target.posX - sx
             val bz = target.posZ - sz
             val bd = sqrt(bx * bx + bz * bz).coerceAtLeast(0.5)
@@ -704,14 +706,15 @@ object Mouse {
         val model = OpponentModel.leadVelocity(maxOf(bowFlightTicks, 6.0) + ticksToRelease + 1.0)
         val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
         val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
-        val aimY = target.posY + target.height * 0.5
+        val netTicks = networkLeadTicks(player)
 
         var flight = if (bowFlightTicks > 0.0) bowFlightTicks else 8.0
         var yaw = 0.0
         var pitch = 0.0
         var solved = false
         for (i in 0 until 4) {
-            val lead = flight + ticksToRelease + 1.0
+            val lead = flight + ticksToRelease + netTicks
+            val aimY = (if (target is EntityPlayer) OpponentModel.predictY(target, lead) else target.posY) + target.height * 0.5
             val dx = (target.posX + vx * lead) - sx
             val dz = (target.posZ + vz * lead) - sz
             val horiz = sqrt(dx * dx + dz * dz)
@@ -779,6 +782,18 @@ object Mouse {
         }
         val r = arrowHeightAt(speed, hi, horiz) ?: return null
         return doubleArrayOf(-hi, r[1]) // minecraft pitch: negative is up
+    }
+
+    /**
+     * Ticks between what we see of them and where they really are when our throw arrives: the click travels to the
+     * server (half the ping), what we see of them is half a ping old as well, and other players are drawn smoothed
+     * over a few ticks (about one tick behind). Without this a strafing or running player is always led too little.
+     */
+    private fun networkLeadTicks(player: EntityPlayer): Double {
+        val rtt = try {
+            DuckDueller.mc.netHandler?.getPlayerInfo(player.uniqueID)?.responseTime ?: 60
+        } catch (e: Exception) { 60 }
+        return rtt.coerceIn(0, 300) / 50.0 + 1.0
     }
 
     private fun buildRotations(player: EntityPlayer, yaw: Double, pitch: Double): FloatArray {

@@ -212,12 +212,14 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                     if (unformatted.contains(mc.thePlayer.displayNameString.lowercase())) {
                                         Session.recordWin()
                                         LossReview.won()
+                                        safely("adaptive result") { Adaptive.matchResult(true) }
                                         winner = mc.thePlayer.displayNameString
                                         loser = lastOpponentName
                                         iWon = true
                                     } else {
                                         Session.recordLoss()
                                         safely("loss review") { LossReview.lost(lastOpponentName) }
+                                        safely("adaptive result") { Adaptive.matchResult(false) }
                                         ChatUtils.info("Adding $p to the list of players to dodge...")
                                         playersLost.add(p)
                                         winner = p
