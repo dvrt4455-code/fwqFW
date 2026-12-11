@@ -322,11 +322,8 @@ object Tactics {
         gateChangedAt = 0L
         gateOffSince = 0L
         fightUntil = 0L
-        forceRodUntil = 0L
-        lastMissCast = -1
         missStreak = 0
         lastMissAt = 0L
-        Recovery.reset()
         inMelee = false
         lastRodMiss = 0L
         meleeLockUntil = 0L
@@ -341,14 +338,10 @@ object Tactics {
     @Volatile var lastRodMiss = 0L
 
     @Volatile var fightUntil = 0L
-    @Volatile var forceRodUntil = 0L
-    private var lastMissCast = -1
     private var missStreak = 0
     private var lastMissAt = 0L
 
-    fun rodMissed(cast: Int = -1) {
-        if (cast >= 0 && cast == lastMissCast) return
-        if (cast >= 0) lastMissCast = cast
+    fun rodMissed() {
         val now = System.currentTimeMillis()
         missStreak = if (now - lastMissAt < 5000) missStreak + 1 else 1
         lastMissAt = now
@@ -413,10 +406,7 @@ object Tactics {
         // (they are comboing us, we are comboing them, no rod) take effect right away.
         val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < 8f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
         var on = raw
-        // going back to rodding after a fight is quick (a long wait there is dead time, walking about with the sword
-        // out); going from rodding to fighting waits a little so a hovering distance can't flip it every tick
-        val dwell = if (raw) 120 else if (forced) 250 else 600
-        if (raw != wasGate && !inMelee && now - gateChangedAt < dwell) {
+        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L
@@ -503,12 +493,6 @@ object Tactics {
         }
         val adv = advantage(combo, opponentCombo) // every tick, also while in melee, other code reads it
         if (!hasRod) return off("no rod in hotbar")
-        // recovery: they have the advantage and the bot decided to rod them away
-        if (now < forceRodUntil && distance >= 2.5f && distance < 9f) {
-            if (gateSince == 0L) gateSince = now
-            gateWhy = "recovery rod"
-            return true
-        }
         if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
         // (only while they are actually close: a lock left over from a moment ago must not send the bot rushing in)
