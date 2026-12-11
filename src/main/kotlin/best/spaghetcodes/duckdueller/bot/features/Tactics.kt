@@ -594,6 +594,14 @@ object Tactics {
             val dx = opp.posX - me.posX
             val dz = opp.posZ - me.posZ
             val d = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1)
+            // height: reach is measured from the eyes to the nearest point of the other box. a player above you is
+            // still in your full reach (their box covers your eye height), but you are below theirs, so they have to
+            // reach further. and someone knocked into the air can't strafe or sprint-reset until they land
+            if (d < 6.0) {
+                val up = opp.posY - me.posY
+                if (up > 0.3 && !opp.onGround) add(1, "they're in the air (low ground)")
+                else if (up < -0.3 && !me.onGround) add(-1, "we're in the air")
+            }
             val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("sword") && d < 8.0) add(1, "no sword in their hand")
             if (OpponentModel.blocking) add(-1, "they're blocking")

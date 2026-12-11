@@ -202,9 +202,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Mouse.startLeftAC()
             }
 
-            if (combo >= 3 && distance >= 3.2 && mc.thePlayer.onGround) {
-                Movement.singleJump(RandomUtils.randomIntInRange(100, 150))
-            }
+            // no jumping while comboing: they are the one in the air from our knockback, and staying on the ground
+            // keeps the low-ground reach edge (a player above you has to reach further down to hit you)
 
             if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) ||
                 (distance in 16.0..28.0 && shotsFired < maxArrows && !Tactics.underAttack(distance))) {
