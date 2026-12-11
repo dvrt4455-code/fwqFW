@@ -183,12 +183,13 @@ object Adaptive {
         val opp = effectiveHp(opponent)
 
         if (!retreating) {
-            if ((opp - me >= 5.0 && me <= 15.0) || (opp - me >= 3.0 && me <= 8.0)) {
+            // purely relative: they are ahead by 2 hearts or more, whatever the absolute health is
+            if (opp - me >= 4.0) {
                 retreating = true
                 ChatUtils.info("Lower health than the opponent, playing passive")
             }
         } else {
-            if (me >= 17.0 || opp - me < 1.5) {
+            if (opp - me < 1.0) {
                 retreating = false
                 retreatEnded = true
                 ChatUtils.info("Health is even again, back to normal")

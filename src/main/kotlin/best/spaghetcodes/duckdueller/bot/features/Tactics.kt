@@ -246,6 +246,9 @@ object Tactics {
             dodgeUntil = now + 700 // keep dodging while the arrow is still flying
         }
 
+        // an arrow dodge only makes sense with room to spare: once they are close the bot has to fight (rod / sword)
+        if (distance < 6.5f) dodgeUntil = 0L
+
         if (busy || now >= dodgeUntil) {
             if (dodging) {
                 dodging = false
@@ -353,7 +356,7 @@ object Tactics {
         // (they are comboing us, we are comboing them, no rod) take effect right away.
         val forced = !hasRod || now < meleeLockUntil || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
         var on = raw
-        if (raw != wasGate && now - gateChangedAt < (if (forced) 250 else 600)) {
+        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L
