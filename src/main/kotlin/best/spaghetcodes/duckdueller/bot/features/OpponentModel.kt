@@ -43,6 +43,9 @@ object OpponentModel {
     var rodsTaken = 0
         private set
     var incomingHook = false
+
+    /** their rod hook is out right now: they are holding a rod, not a sword, and have used their cast */
+    @Volatile var theirHookOut = false
         private set
 
     // ---- movement prediction for the rod ----
@@ -145,10 +148,12 @@ object OpponentModel {
         currentName = opp.name ?: ""
         var near = false
         var incoming = false
+        var anyHook = false
         val w = Minecraft.getMinecraft().theWorld
         if (w != null) {
             for (e in ArrayList(w.loadedEntityList)) {
                 if (e is EntityFishHook && e.angler === opp) {
+                    anyHook = true
                     if (seenHooks.add(e.entityId)) LossReview.opponentCast()
                     val d = e.getDistanceToEntity(me)
                     if (d < 3.0f) near = true
@@ -173,6 +178,7 @@ object OpponentModel {
 
         // their hook is flying at us: change direction and hop so it doesn't land where we were heading
         incomingHook = incoming
+        theirHookOut = anyHook
         if (incoming && !wasIncoming && now - lastDodge > 700) {
             lastDodge = now
             if (Movement.left() || Movement.right()) Movement.swapLeftRight()

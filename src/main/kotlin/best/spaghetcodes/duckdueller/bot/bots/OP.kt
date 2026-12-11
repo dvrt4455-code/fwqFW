@@ -139,6 +139,19 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 return
             }
 
+            // after a rod hit, or when they have left themselves open: charge in, hop for speed, swing in reach
+            if (Tactics.chargeNow(distance) && !Mouse.isUsingProjectile() &&
+                mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+                Mouse.startTracking()
+                Combat.stopRandomStrafe()
+                Movement.startSprinting()
+                Movement.stopBackward()
+                if (!tapping) Movement.startForward()
+                if (mc.thePlayer.onGround && distance > 4.3f) Movement.singleJump(RandomUtils.randomIntInRange(90, 130))
+                if (distance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
+                return
+            }
+
             if (distance < (DuckDueller.config?.maxDistanceAttack ?: 10)) {
                 if (mc.thePlayer.heldItem != null && mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword")) {
                     Mouse.startLeftAC()

@@ -32,7 +32,13 @@ interface Rod {
      */
     fun useRod() {
         val player = mc_.thePlayer ?: return
-        if (player.fishEntity != null) return // a hook is still out, casting now would reel it in
+        if (player.fishEntity != null) {
+            // a hook is still out, casting now would reel it in. one that was just thrown is left to fly, but an old
+            // one (its flick away was skipped, it is stuck in the ground or on them) is dropped by switching off the
+            // rod for a tick, otherwise every cast from here on returns here and the bot just stands holding the rod
+            if (System.currentTimeMillis() - Adaptive.lastRodCast > 700) dropStaleHook()
+            return
+        }
 
         val fast = DuckDueller.config?.fastRod ?: true
         val seq = Adaptive.nextRodSeq()
@@ -130,6 +136,22 @@ interface Rod {
         }, RandomUtils.randomIntInRange(3, 10))
     }
 
+    /**
+     * Drop a hook that is out for no reason: switching the held item away makes the game remove it on the next tick.
+     * The rod gate selects the rod again for the next cast.
+     */
+    private fun dropStaleHook() {
+        val now = System.currentTimeMillis()
+        if (now - Tactics.lastStaleDrop < 250) return
+        Tactics.lastStaleDrop = now
+        DebugLog.event("stale hook dropped")
+        Adaptive.nextRodSeq()
+        Mouse.setUsingProjectile(false)
+        Mouse.rodAiming = false
+        if (Mouse.rClickDown) Mouse.rClickUp()
+        Inventory.setInvItem("sword")
+    }
+
     private fun flickRod(seq: Int) {
         if (seq != Adaptive.rodSeq) return
         if (mc_.thePlayer?.fishEntity == null) return // already gone
@@ -210,6 +232,13 @@ interface Rod {
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
         if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
+
+        // watchdog: the rod in hand, a hook out and nothing has been cast for a while (the hook is stuck somewhere):
+        // drop it so the bot doesn't just stand there holding the rod
+        if (player.fishEntity != null && !Mouse.isUsingProjectile() && System.currentTimeMillis() - Adaptive.lastRodCast > 1500) {
+            val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (h.contains("rod")) dropStaleHook()
+        }
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {

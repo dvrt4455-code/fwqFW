@@ -23,6 +23,7 @@ import net.minecraft.client.multiplayer.ServerData
 import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.network.Packet
 import net.minecraft.network.play.server.S19PacketEntityStatus
+import net.minecraft.network.play.server.S12PacketEntityVelocity
 import net.minecraft.network.play.server.S3EPacketTeams
 import net.minecraft.network.play.server.S45PacketTitle
 import net.minecraft.util.EnumChatFormatting
@@ -174,6 +175,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         }
                     }
                 }
+                is S12PacketEntityVelocity -> { // knockback on us: the only exact moment for a jump reset
+                    if (mc.thePlayer != null && packet.entityID == mc.thePlayer.entityId && StateManager.state == StateManager.States.PLAYING) {
+                        safely("jump reset") { Tactics.onSelfVelocity() }
+                    }
+                }
                 is S3EPacketTeams -> { // use this for stat checking
                     if (packet.action == 3 && packet.name == "§7§k") { // action 3 is ADD
                         val players = packet.players
@@ -310,6 +316,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             onTick()
             // none of the extras may ever take the rest of the tick (requeueing, state handling) down with them
             safely("adaptive") { Adaptive.tick(mc.thePlayer, opponent) }
+            Tactics.opponentComboNow = opponentCombo
             if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && mc.theWorld != null) {
                 safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
                 opponent?.let {

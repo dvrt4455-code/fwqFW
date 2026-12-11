@@ -37,6 +37,12 @@ object Adaptive {
     private val playBackup = doubleArrayOf(1.0, 0.7, 0.35)
     private val playFar = floatArrayOf(14f, 11f, 8f)
     private const val PRESSURE_ARMS = 2 // 0 = hang back and strafe, 1 = keep pressing W until in range
+    // how readily it goes in with the sword, scored every few seconds by damage dealt minus taken (like the style)
+    val aggroNames = arrayOf("cautious", "balanced", "aggressive")
+    // the reasons Tactics.punishWindow can give for going in; each one is scored on its own, per opponent, by what
+    // happened in the 2.5 s after the bot went in for it
+    val punishReasons = arrayOf("drawing bow", "eating/drinking", "their rod is out", "turned away", "finish them", "health lead", "open trade")
+    private const val PUNISH_SCORE_TICKS = 50
     private const val PRIOR_WEIGHT = 3.0
     private const val SEGMENT_TICKS = 100
 
@@ -72,6 +78,12 @@ object Adaptive {
     private var pressureArm = 1
     private var styleArm = 1
     private var playArm = 0
+    private var aggroArm = 1
+    // the punish currently being scored: reason index, ticks so far, damage dealt / taken since it started
+    private var punishIdx = -1
+    private var punishTicks = 0
+    private var punishDealt = 0.0
+    private var punishTaken = 0.0
     private var fightCasts = 0
     private var fightHits = 0
 
@@ -95,6 +107,39 @@ object Adaptive {
      * How long the bot sticks to the sword after a close rod hit before it rods again (learned per opponent)
      */
     fun backupChance(): Double = if (enabled() && inFight) playBackup[playArm] else 1.0
+
+    /** 0 = cautious, 1 = balanced, 2 = aggressive (learned per opponent; balanced when learning is off) */
+    fun aggression(): Int = if (enabled() && inFight) aggroArm else 1
+
+    /** start scoring a charge the bot just made for this reason (ignored if one is already being scored) */
+    @Synchronized
+    fun startPunish(reason: String) {
+        if (!enabled() || !inFight || punishIdx >= 0) return
+        val i = punishReasons.indexOf(reason)
+        if (i < 0) return
+        punishIdx = i
+        punishTicks = 0
+        punishDealt = 0.0
+        punishTaken = 0.0
+    }
+
+    /**
+     * Is going in for this reason working against this opponent? Mean of dealt - taken over the 2.5 s after going in,
+     * per opponent blended with the overall mean. After a few bad tries it stops using that reason against them, but
+     * it is still tried once in a while (it might have been bad luck, or they changed how they play).
+     */
+    fun punishAllowed(reason: String): Boolean {
+        if (!enabled() || !inFight) return true
+        val i = punishReasons.indexOf(reason)
+        if (i < 0) return true
+        val p = profile(if (currentName.isEmpty()) "*" else currentName)
+        val g = profile("*")
+        val gMean = if (g["rN"]!![i] > 0.0) g["rS"]!![i] / g["rN"]!![i] else 0.5
+        val value = (p["rS"]!![i] + PRIOR_WEIGHT * gMean) / (p["rN"]!![i] + PRIOR_WEIGHT)
+        if (value >= -0.5 || p["rN"]!![i] < 3.0) return true
+        // retried for one 3 s stretch in every 30 s (not a coin flip per call: several checks happen each tick)
+        return (System.currentTimeMillis() / 3000L) % 10L == 0L
+    }
 
     fun farCast(): Float = (if (enabled() && inFight) playFar[playArm] else 14f) + LossReview.castRangeAdd.toFloat()
 
@@ -230,6 +275,16 @@ object Adaptive {
         val oppHp = effectiveHp(opponent)
         if (myHp < lastMyHp) segTaken += lastMyHp - myHp
         if (oppHp < lastOppHp) segDealt += lastOppHp - oppHp
+        if (punishIdx >= 0) {
+            if (myHp < lastMyHp) punishTaken += lastMyHp - myHp
+            if (oppHp < lastOppHp) punishDealt += lastOppHp - oppHp
+            punishTicks++
+            if (punishTicks >= PUNISH_SCORE_TICKS) {
+                record("rN", "rS", punishIdx, punishDealt - punishTaken)
+                ChatUtils.info("Adaptive: went in for '${punishReasons[punishIdx]}' -> dealt ${"%.1f".format(punishDealt)}, took ${"%.1f".format(punishTaken)}")
+                punishIdx = -1
+            }
+        }
         lastMyHp = myHp
         lastOppHp = oppHp
 
@@ -253,6 +308,7 @@ object Adaptive {
         if (segTicks >= SEGMENT_TICKS) {
             record("sN", "sS", strafeArm, segDealt - segTaken)
             record("yN", "yS", styleArm, segDealt - segTaken)
+            record("aN", "aS", aggroArm, segDealt - segTaken)
             fightDealt += segDealt
             fightTaken += segTaken
             segDealt = 0.0
@@ -260,6 +316,7 @@ object Adaptive {
             segTicks = 0
             strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
             styleArm = pick("yN", "yS", styleWindows.size, 0.0)
+            aggroArm = pick("aN", "aS", aggroNames.size, 0.0)
         }
 
         // score the rod lead once we know whether the hook connected
@@ -320,6 +377,9 @@ object Adaptive {
         rangeArm = pick("gN", "gS", rodRanges.size, 0.5)
         pressureArm = pick("pN", "pS", PRESSURE_ARMS, 0.5)
         playArm = pick("bN", "bS", playNames.size, 0.0)
+        aggroArm = pick("aN", "aS", aggroNames.size, 0.0)
+        punishIdx = -1
+        ChatUtils.info("Adaptive vs $currentName: ${aggroNames[aggroArm]} with the sword")
         ChatUtils.info("Adaptive vs $currentName: playbook ${playNames[playArm]}, ${styleNames[styleArm]}, strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"} (exploring ${(epsilon() * 100).toInt()}% of the time)")
     }
 
@@ -327,6 +387,7 @@ object Adaptive {
         if (segTicks >= 40) {
             record("sN", "sS", strafeArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
             record("yN", "yS", styleArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
+            record("aN", "aS", aggroArm, (segDealt - segTaken) * SEGMENT_TICKS / segTicks)
             fightDealt += segDealt
             fightTaken += segTaken
         }
@@ -358,7 +419,11 @@ object Adaptive {
                 "yN" to DoubleArray(styleWindows.size),
                 "yS" to DoubleArray(styleWindows.size),
                 "bN" to DoubleArray(playNames.size),
-                "bS" to DoubleArray(playNames.size)
+                "bS" to DoubleArray(playNames.size),
+                "aN" to DoubleArray(aggroNames.size),
+                "aS" to DoubleArray(aggroNames.size),
+                "rN" to DoubleArray(punishReasons.size),
+                "rS" to DoubleArray(punishReasons.size)
             )
         }
     }
@@ -430,6 +495,10 @@ object Adaptive {
         if (v["yS"] == null) v["yS"] = DoubleArray(styleWindows.size)
         if (v["bN"] == null) v["bN"] = DoubleArray(playNames.size)
         if (v["bS"] == null) v["bS"] = DoubleArray(playNames.size)
+        if (v["aN"]?.size != aggroNames.size) v["aN"] = DoubleArray(aggroNames.size)
+        if (v["aS"]?.size != aggroNames.size) v["aS"] = DoubleArray(aggroNames.size)
+        if (v["rN"]?.size != punishReasons.size) v["rN"] = DoubleArray(punishReasons.size)
+        if (v["rS"]?.size != punishReasons.size) v["rS"] = DoubleArray(punishReasons.size)
     }
 
     private fun loadIfNeeded() {

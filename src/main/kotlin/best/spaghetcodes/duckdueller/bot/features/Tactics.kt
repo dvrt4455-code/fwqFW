@@ -59,6 +59,7 @@ object Tactics {
     // while this is in the future an engage cast is being thrown or is in flight, nothing may switch off the rod
     @Volatile var engageCastUntil = 0L
     @Volatile var engageSeq = -1
+    @Volatile var lastStaleDrop = 0L
 
     /**
      * How far away the engage rod goes out. A cast takes about 2 ticks to leave (switch, aim, click on the next tick)
@@ -84,7 +85,7 @@ object Tactics {
         var on = false
         val noAdvantage = advantageScore < 2
         // S is slower than their sprint: backing up from someone running at us only gives them the first hit
-        if (hasRod && noAdvantage && !underAttack(distance) && !OpponentModel.outpacesBackpedal()) {
+        if (hasRod && noAdvantage && !underAttack(distance) && !OpponentModel.outpacesBackpedal() && !punishWindow(distance)) {
             if (now < backupUntil) {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
             } else if (inMelee && now - lastBackup > 1500) {
@@ -177,34 +178,71 @@ object Tactics {
         return "jump reset ${r1}% vs ${r0}% without"
     }
 
+    // when we last took melee knockback, to tell a combo (hit again with no reply) from a single trade hit
+    @Volatile private var lastMeleeKbAt = 0L
+
+    /**
+     * Called from the network thread the moment a velocity packet for us arrives, i.e. the exact tick the knockback
+     * lands. A jump reset only works when the jump is pressed right as the knockback is applied: a jump a tick or two
+     * late doesn't take anything off the knockback, it only puts the bot in the air where it can't strafe or reset
+     * its sprint. So it is only done here, on the packet, and only when it is worth it:
+     *  - it's a sword hit from close by (not our rod or an arrow from range), and we are on the ground running at them
+     *  - they are comboing us: this is at least their second hit in a row with no hit back from us in between.
+     *    A single hit in a trade is taken normally, we hit straight back instead
+     *  - not more than once a second
+     * Whether it helps against this opponent is still scored (hit again within 800 ms or not), and if not jumping
+     * clearly works better it stops doing it.
+     */
+    fun onSelfVelocity() {
+        val mc = DuckDueller.mc
+        val me = mc.thePlayer ?: return
+        val opp = DuckDueller.bot?.opponent() ?: return
+        val now = System.currentTimeMillis()
+        val distance = sqrt((me.posX - opp.posX) * (me.posX - opp.posX) + (me.posZ - opp.posZ) * (me.posZ - opp.posZ)).toFloat()
+        val oppSword = opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+        if (distance > 4.5f || !oppSword || OpponentModel.hookJustHit()) return
+
+        val prev = lastMeleeKbAt
+        lastMeleeKbAt = now
+        val comboOnUs = prev > 0 && now - prev < 1500 && lastSwordHit < prev
+        if (!comboOnUs || now - lastJumpReset < 1000) return
+        if (!me.onGround || !Movement.forward() || Mouse.isUsingProjectile() || Mouse.rodAiming) return
+
+        val r0 = (jrGood[0] + 1) / (jrTried[0] + 2)
+        val r1 = (jrGood[1] + 1) / (jrTried[1] + 2)
+        val arm = if (Math.random() < 0.1) 1 else if (r1 + 0.1 >= r0) 1 else 0
+        jrArm = arm
+        jrAt = now
+        if (arm == 0) return
+
+        lastJumpReset = now
+        DebugLog.event("jump reset")
+        mc.addScheduledTask {
+            if (now >= forceJumpUntil) {
+                forceJumpUntil = System.currentTimeMillis() + 100
+                Movement.startJumping()
+                TimeUtils.setTimeout(fun () { Movement.stopJumping() }, 110)
+            }
+        }
+    }
+
+    @Volatile private var lastJumpReset = 0L
+
+    /** scores the last jump reset decision: were we hit again within 800 ms */
     fun jumpResetTick(me: EntityPlayer, distance: Float) {
         val now = System.currentTimeMillis()
         val h = me.hurtTime
         val newHit = h > jrPrevHurt && h >= 8
         jrPrevHurt = h
-
         if (jrArm >= 0) {
-            if (newHit) {
-                jrTried[jrArm] += 1.0 // hit again soon after: that arm didn't get us out
+            if (newHit && now - jrAt > 60) {
+                jrTried[jrArm] += 1.0 // hit again soon after: that choice didn't get us out
                 jrArm = -1
             } else if (now - jrAt > 800) {
                 jrTried[jrArm] += 1.0
                 jrGood[jrArm] += 1.0
                 jrArm = -1
             }
-        }
-        // only sword hits in melee, a rod hit from range is a different situation
-        if (!newHit || distance > 4.2f || OpponentModel.hookJustHit()) return
-
-        val r0 = (jrGood[0] + 1) / (jrTried[0] + 2)
-        val r1 = (jrGood[1] + 1) / (jrTried[1] + 2)
-        val arm = if (Math.random() < 0.25) (if (Math.random() < 0.5) 0 else 1) else if (r1 >= r0) 1 else 0
-        jrArm = arm
-        jrAt = now
-        if (arm == 1 && me.onGround && now >= forceJumpUntil) {
-            forceJumpUntil = now + 150
-            Movement.startJumping()
-            TimeUtils.setTimeout(fun () { Movement.stopJumping() }, 160)
         }
     }
 
@@ -351,6 +389,8 @@ object Tactics {
         meleeLockUntil = 0L
         jrArm = -1
         jrPrevHurt = 0
+        lastMeleeKbAt = 0L
+        lastJumpReset = 0L
         backupUntil = 0L
         lastBackup = 0L
         wasBackingUp = false
@@ -528,6 +568,7 @@ object Tactics {
         // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again
         val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
         if (adv >= 2 && !swordOnlyTooLong) return off("has advantage ($adv)")
+        if (punishWindow(distance)) return off("punish: $punishWhy")
         if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
         if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")
@@ -546,9 +587,69 @@ object Tactics {
     /**
      * Right after a rod hit (or any clear advantage) the opponent is off balance and being knocked back: sprint in,
      * hop to keep the speed, and swing as soon as they are in reach. Waiting around here gives the advantage back.
+     * The same when they have left themselves open (see [punishWindow]).
      */
-    fun chargeNow(distance: Float): Boolean =
-        advantageScore >= 2 && distance > MELEE_ENTER && distance < 10f && !underAttack(distance)
+    fun chargeNow(distance: Float): Boolean {
+        if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
+        if (advantageScore >= 2) return true
+        if (punishWindow(distance)) {
+            Adaptive.startPunish(punishWhy) // scored over the next 2.5 s, so it learns which openings pay off
+            return true
+        }
+        return false
+    }
+
+    @Volatile var punishWhy = ""
+
+    /**
+     * When to go in with the sword without waiting for a rod hit. In 1.8.9 the player who arrives with more speed
+     * gets the first hit, and the first hit's knockback is what starts a combo. So the sword is right when they can't
+     * meet us at full speed with a sword of their own:
+     *  - drawing a bow: using an item slows them to a crawl and they can't swing until they let go
+     *  - eating or drinking (gap, potion): same, and a hit doesn't cancel it for free
+     *  - their rod is out: they are holding the rod, not the sword, and their cast is spent
+     *  - turned away from us (running, looking for something): they can't hit back straight away
+     *  - nearly dead (3 hearts or less) while we are healthier: finish it before they get away to heal
+     *  - we lead by 3+ hearts and they aren't comboing us: trading is in our favour
+     * Never while they are comboing us, and never into a player blocking with the sword unless they are slowed.
+     */
+    fun punishWindow(distance: Float): Boolean {
+        val me = DuckDueller.mc.thePlayer
+        val opp = DuckDueller.bot?.opponent()
+        if (me == null || opp == null || distance > 9f || underAttack(distance)) {
+            punishWhy = ""
+            return false
+        }
+        val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val using = opp.isEating // other players: "using an item" (bow draw, eating, drinking, blocking)
+        val myHp = me.health + me.absorptionAmount
+        val theirHp = opp.health + opp.absorptionAmount
+        val want = Math.toDegrees(atan2(me.posZ - opp.posZ, me.posX - opp.posX)) - 90.0
+        val turnedAway = abs(MathHelper.wrapAngleTo180_double(want - opp.rotationYaw)) > 110.0
+        // how readily it goes in is learned per opponent: cautious only takes the safe openings, aggressive also
+        // takes smaller health leads and plain trades when they come in without a rod advantage
+        val aggro = Adaptive.aggression()
+        val leadNeeded = when (aggro) { 0 -> 8f; 2 -> 3f; else -> 5f }
+        val finishHp = when (aggro) { 0 -> 4f; 2 -> 8f; else -> 6f }
+        val awayRange = if (aggro == 2) 7f else 6f
+        val reasons = ArrayList<String>()
+        if (using && held.contains("bow")) reasons.add("drawing bow")
+        if (using && !held.contains("sword") && !held.contains("bow")) reasons.add("eating/drinking")
+        if (OpponentModel.theirHookOut && !held.contains("sword") && distance < 6.5f) reasons.add("their rod is out")
+        if (!OpponentModel.blocking) {
+            if (turnedAway && distance < awayRange) reasons.add("turned away")
+            if (theirHp <= finishHp && myHp > theirHp + 2f && distance < 7f) reasons.add("finish them")
+            if (myHp - theirHp >= leadNeeded && opponentComboNow < 1 && distance < 6f) reasons.add("health lead")
+            // aggressive: a plain trade is fine as long as they aren't the one comboing and we aren't behind
+            if (aggro == 2 && opponentComboNow < 1 && myHp >= theirHp - 2f && distance < 5f && !missRecently()) reasons.add("open trade")
+        }
+        // skip reasons that keep going badly against this opponent
+        punishWhy = reasons.firstOrNull { Adaptive.punishAllowed(it) } ?: ""
+        return punishWhy.isNotEmpty()
+    }
+
+    // their current hit streak on us, kept in step by the bot
+    @Volatile var opponentComboNow = 0
 
     /**
      * Eat the golden apple when it is safe: low health, they are far away and not on top of us, not mid-fight
