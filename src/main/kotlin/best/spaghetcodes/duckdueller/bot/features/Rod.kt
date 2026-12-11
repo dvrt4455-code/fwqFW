@@ -314,6 +314,24 @@ interface Rod {
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
         val chased = OpponentModel.outpacesBackpedal()
+
+        // they are running in at us and nothing has stopped them: rod back if a cast can still land first, otherwise
+        // meet them sprinting with the sword. never stand still (or back up) while they sprint in
+        if (Tactics.opponentComing() && rawDistance < 5.8f && rawDistance > Tactics.MELEE_ENTER && !Tactics.inMelee) {
+            if (Tactics.rodOrMeet(player, rawDistance) == Tactics.MEET) {
+                DebugLog.event("MEET at ${"%.2f".format(rawDistance)}: ${Tactics.meetWhy}")
+                val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+                if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod() else Tactics.lockMelee(700)
+                Mouse.rodPreAim = false
+                Mouse.startTracking()
+                Combat.stopRandomStrafe()
+                Movement.stopBackward()
+                Movement.startSprinting()
+                Movement.startForward()
+                if (rawDistance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
+                return true
+            }
+        }
         if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
             // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again.
             // against a sprinting chaser S can't open space (it's slower than their sprint), so just strafe
@@ -362,7 +380,9 @@ interface Rod {
      */
     private fun engageRodTick(player: EntityPlayer, rawDistance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
-        if (rawDistance > 7.5f) Tactics.engageArmed = true
+        // re-armed whenever they are back out of the fight for a moment, not only from far away: in Classic the
+        // exchanges rarely go further than 6-7 blocks apart
+        if (rawDistance > 6.0f && now - Tactics.lastEngageAt > 700) Tactics.engageArmed = true
 
         if (now < Tactics.engageCastUntil) {
             // a hit on us from point blank: forget the hook, fight
@@ -399,6 +419,7 @@ interface Rod {
 
         run {
             Tactics.engageArmed = false
+            Tactics.lastEngageAt = now
             DebugLog.event("ENGAGE rod at ${"%.2f".format(rawDistance)} closing=${"%.2f".format(closing)} trigger=${"%.2f".format(trigger)}")
             useRod()
             Tactics.engageSeq = Adaptive.rodSeq

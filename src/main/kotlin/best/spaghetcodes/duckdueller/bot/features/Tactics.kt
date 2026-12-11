@@ -66,7 +66,49 @@ object Tactics {
      * and the hook (1.5 blocks/tick, slowing) about 3-4 more to arrive. It should land when they are just outside
      * sword reach (3 blocks), so the faster we are closing in on each other, the earlier it has to go.
      */
-    fun engageRodTrigger(closing: Double): Float = (3.6 + closing * 6.0).toFloat().coerceIn(4.2f, 7.0f)
+    fun engageRodTrigger(closing: Double): Float {
+        // the hook has to land before they reach sword range (about 3.1 blocks). it takes ~3 ticks to go out (click
+        // delay, aim, the next tick) and then flies at about 1.3 blocks a tick. while that happens the gap shrinks by
+        // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
+        val c = closing.coerceIn(0.0, 0.9)
+        val d = (3.1 + 3.0 * c) / (1.0 - c / 1.3) + 0.3
+        return d.toFloat().coerceIn(4.2f, 8.0f)
+    }
+
+    @Volatile var lastEngageAt = 0L
+
+    const val ROD_BACK = 0
+    const val MEET = 1
+    @Volatile var meetWhy = ""
+
+    /**
+     * They are running at us and the rod hasn't stopped them. Walking back is slower than their sprint, so there are
+     * only two real answers: get a rod out that lands before they reach us, or meet them sprinting with the sword
+     * (standing still or backing up while they sprint in hands them the first hit and the combo). This works out
+     * which one is possible: ticks until they are in sword range vs ticks until a new cast could land.
+     */
+    fun rodOrMeet(me: EntityPlayer, rawDistance: Float): Int {
+        val now = System.currentTimeMillis()
+        val closing = OpponentModel.closingRate().coerceAtLeast(0.08)
+        val ticksToContact = ((rawDistance - 3.1) / closing).coerceAtLeast(0.0)
+        val hook = me.fishEntity
+        // a hook already flying at them: let it land
+        if (hook != null && now - Adaptive.lastRodCast < 450) {
+            meetWhy = "hook in the air"
+            return ROD_BACK
+        }
+        val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val clickWaitMs = (210L - (now - Mouse.lastRClickAt)).coerceAtLeast(0L)
+        val readyMs = clickWaitMs + (if (hook != null) 100L else 0L) + (if (held.contains("rod")) 20L else 45L) + 40L
+        val landTicks = readyMs / 50.0 + 1.0 + rawDistance / 1.3
+        return if (landTicks + 0.5 < ticksToContact) {
+            meetWhy = "rod lands first (${"%.1f".format(landTicks)} < ${"%.1f".format(ticksToContact)} ticks)"
+            ROD_BACK
+        } else {
+            meetWhy = "they arrive first (${"%.1f".format(ticksToContact)} <= ${"%.1f".format(landTicks)} ticks): meet them"
+            MEET
+        }
+    }
 
     /** the opponent is running in at us: an engagement is about to happen */
     fun opponentComing(): Boolean = OpponentModel.closingRate() > 0.06 || OpponentModel.approachSpeed() > 0.1
@@ -384,6 +426,7 @@ object Tactics {
     fun reset() {
         engageArmed = true
         engageCastUntil = 0L
+        lastEngageAt = 0L
         engageSeq = -1
         OpponentModel.reset()
         dodgeUntil = 0L
