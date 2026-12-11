@@ -48,7 +48,8 @@ object Tactics {
         if (lastCloseRodHit <= 0L) return false
         val left = ROD_EDGE_MS - (System.currentTimeMillis() - lastCloseRodHit)
         if (left <= 0L) return false
-        val needMs = ((distance - 3.0f).coerceAtLeast(0f) / 0.3f) * 50f
+        // time to get from here into our real reach (as we see it on this server), at sprint speed
+        val needMs = ((distance - ourReach()).coerceAtLeast(0f) / 0.28f) * 50f
         return needMs <= left
     }
 
@@ -249,7 +250,7 @@ object Tactics {
         // what actually happens on this server beats any formula: the distance (as we see it) at which their sword
         // hits really land on us. with lag that can be 5-7 blocks
         val learned = percentile(takenHitDist, 0.75)
-        return if (learned != null) maxOf(base, learned.coerceAtMost(7.5f)) else base
+        return if (learned != null) maxOf(base, learned.coerceAtMost(5.5f)) else base
     }
 
     /** how far (as we see it) our own sword hits actually land from, learned the same way */
@@ -283,6 +284,9 @@ object Tactics {
 
     /** a sword hit on us: kept as a reach sample once our health shows it really did damage */
     private fun noteTakenCandidate(d: Float, hp: Float) {
+        // they had the rod out a moment ago: this "sword hit" was probably their hook (they switch back to the sword
+        // right after the cast). those samples pushed the learned reach to 6-7.4 blocks
+        if (OpponentModel.rodRecently(900)) return
         pendingTakenAt = System.currentTimeMillis()
         pendingTakenDist = d
         pendingTakenHp = hp
@@ -1037,7 +1041,10 @@ object Tactics {
         lastRodHit = now
         // "close" is measured from how far a sword hit really lands on this server: with lag our hits land from 5-6
         // blocks as we see it, so a rod hit from there is one we can follow up
-        if (distance <= maxOf(CLOSE_HIT_DISTANCE, ourReach() + 1.2f).coerceAtMost(6.5f)) {
+        // on a laggy server every distance we see is 2-3 blocks too long (their sword hits land from 6-9 blocks as we
+        // see it, our rod hits land at 7-8): "close enough to follow up" scales with the reach measured on THIS server.
+        // with a fixed 6.5 cap, 64 of 73 rod hits in one game were never followed up
+        if (distance <= maxOf(CLOSE_HIT_DISTANCE, ourReach() + 3.5f).coerceAtMost(8.5f)) {
             lastCloseRodHit = now
             openedWithRod = true
             fightOpenedAt = now

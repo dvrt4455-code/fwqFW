@@ -345,6 +345,7 @@ object OpponentModel {
         airborne = !opp.onGround
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
+        if (rodOut || theirHookOut) lastRodSeenAt = now
         oppHoldsSword = held.contains("sword")
         if (oppHoldsSword && opp.isSwingInProgress) lastSwordSwing = now
         blocking = opp.isBlocking
@@ -365,6 +366,10 @@ object OpponentModel {
     fun stillTicks(): Int = stillTicks
     /** moving away from us right now (blocks/tick, smoothed) */
     fun awaySpeed(): Double = radial
+
+    /** when they last had the rod in hand or a hook out */
+    @Volatile var lastRodSeenAt = 0L
+    fun rodRecently(ms: Long): Boolean = System.currentTimeMillis() - lastRodSeenAt < ms
 
     fun runInfo(): String = "run=$latRun/${"%.0f".format(avgHold)} lat=${"%.2f".format(lateralSpeedNow)} $lastStrafeMode"
 
