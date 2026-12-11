@@ -151,10 +151,15 @@ object Tactics {
      */
     fun finishWithBow(opp: EntityPlayer, distance: Float): Boolean {
         val hp = opp.health + opp.absorptionAmount
-        if (distance < 10f || distance > 45f) return false
-        if (hp > 8f || (hp > 6f && distance < 12f)) return false // 3 hearts from 10+, 4 hearts from 12+
-        if (OpponentModel.approachSpeed() > 0.15 && distance < 16f) return false
-        return true
+        if (distance > 45f) return false
+        // a full draw does about 2 hearts through iron armour: 2 hearts or less is one arrow, 4 hearts two. go for
+        // the kill from wherever a full draw fits before they can reach us
+        val approach = OpponentModel.approachSpeed()
+        return when {
+            hp <= 4f -> distance >= 8f && (approach < 0.2 || distance >= 12f)   // one arrow kills
+            hp <= 8f -> distance >= 10f && (approach < 0.15 || distance >= 16f) // two arrows
+            else -> false
+        }
     }
 
     /**
@@ -1467,9 +1472,12 @@ object Tactics {
     fun closeRodReady(me: EntityPlayer, rawDistance: Float): Boolean {
         val now = System.currentTimeMillis()
         if (openedWithRod || rodAdvantageLive(rawDistance)) return false
-        if (rawDistance < 2.0f || rawDistance > theirReach() + 2.0f) return false
+        // a rod lands from point blank too (the hook only needs a tick to get there)
+        if (rawDistance < 1.3f || rawDistance > theirReach() + 2.0f) return false
         if (me.fishEntity != null || Mouse.rodAiming || Mouse.isUsingProjectile() || Mouse.rClickDown) return false
-        if (now - Adaptive.lastRodCast < 450 || now - lastHitTaken < 500 || me.hurtTime > 0) return false
+        // after their hit we have time: for about half a second their next hit can't hurt us, so from about 5 ticks
+        // into the knockback (none of it on the knockback tick itself) the rod can go back at them
+        if (now - Adaptive.lastRodCast < 350 || me.hurtTime > 5) return false
         return (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
     }
 
