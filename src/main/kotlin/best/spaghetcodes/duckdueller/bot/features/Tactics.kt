@@ -551,7 +551,9 @@ object Tactics {
         // with high ping their swing shows up too late to block in time: guard as soon as they are in reach and aimed
         val guarding = now < passiveContactUntil && !beingComboed && me.hurtTime == 0 &&
                 distance <= theirReach() && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= theirReach() && (afterOurHit || tanking || guarding)
+        val melee = (DuckDueller.config?.blockHit ?: true) && distance <= theirReach() && (afterOurHit || tanking || guarding)
+        // an arrow we can't get out of the way of in time: take it on the sword (half damage)
+        val want = held.contains("sword") && !busy && (melee || ArrowDodge.blockNow())
         Mouse.setBlocking(want)
     }
 
@@ -805,7 +807,9 @@ object Tactics {
         Movement.stopBackward()
         // far out, close the gap while dodging; inside rod range don't run at them, just dodge and let the rod work
         if (distance > 15f) Movement.startForward() else Movement.stopForward()
-        Combat.startRandomStrafe(120, 320) // quick A/D changes dodge arrows without jumping
+        // runs long enough to actually move out of where they aimed (a quick zig-zag stays in the same spot); the
+        // turn at their release is done by ArrowDodge
+        Combat.startRandomStrafe(250, 550)
         return true
     }
 
@@ -822,6 +826,7 @@ object Tactics {
         disadvantageWhy = ""
         engageSeq = -1
         OpponentModel.reset()
+        ArrowDodge.reset()
         dodgeUntil = 0L
         dodging = false
         forceJumpUntil = 0L

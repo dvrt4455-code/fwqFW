@@ -71,6 +71,9 @@ object Combat {
     // strafe state: which way we are going (-1 = A, 1 = D, 0 = none), until when the current run is held at most,
     // when we last changed direction, and the distance last tick (to spot them stepping into reach)
     private var strafeDir = 0
+
+    /** the way we are strafing: 1 right, -1 left, 0 not */
+    fun currentDir(): Int = if (Movement.left() || Movement.right()) strafeDir else 0
     private var holdUntil = 0L
     private var lastFlip = 0L
     private var prevDist = 99f

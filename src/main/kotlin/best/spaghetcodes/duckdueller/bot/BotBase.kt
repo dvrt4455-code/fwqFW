@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.features.ArrowDodge
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
 import best.spaghetcodes.duckdueller.bot.features.LossReview
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
@@ -330,6 +331,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
                 opponent?.let {
                     safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
+                    safely("arrow dodge") { ArrowDodge.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                     safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
                     safely("loss review") { LossReview.tick(mc.thePlayer, it) }
                     safely("debug log") { DebugLog.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo, opponentCombo) }
