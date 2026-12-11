@@ -576,39 +576,68 @@ object Mouse {
 
     private fun solveRodAim(player: EntityPlayer, target: Entity): FloatArray? {
         val yawRad = Math.toRadians(player.rotationYaw.toDouble())
-        // the hook leaves from where we will be when the click lands (a couple of ticks from now), not from where
-        // we are standing while we aim
-        // our own motion is smoothed: a strafe flip changes the raw per-tick velocity from one tick to the next, which
-        // used to make the aim point jump sideways right when the cast went out
+
+        // OUR movement. In 1.8.9 the hook does not take on the thrower's speed, but it is spawned where we are on the
+        // server when the cast arrives: the click goes out on the next tick (plus the aim settling), and by then a
+        // strafing / sprinting bot has moved up to half a block. Aim from that point, not from where we stand now.
+        // Light smoothing only, so a strafe flip shows up within a tick or two.
         val nowMs = System.currentTimeMillis()
-        if (nowMs - selfVelAt > 250) { selfVelX = player.posX - player.prevPosX; selfVelZ = player.posZ - player.prevPosZ }
+        val rawVX = (player.posX - player.prevPosX).coerceIn(-0.45, 0.45)
+        val rawVZ = (player.posZ - player.prevPosZ).coerceIn(-0.45, 0.45)
+        if (nowMs - selfVelAt > 250) { selfVelX = rawVX; selfVelZ = rawVZ }
         else if (nowMs - selfVelAt > 15) {
-            selfVelX += ((player.posX - player.prevPosX) - selfVelX) * 0.3
-            selfVelZ += ((player.posZ - player.prevPosZ) - selfVelZ) * 0.3
+            selfVelX += (rawVX - selfVelX) * 0.6
+            selfVelZ += (rawVZ - selfVelZ) * 0.6
         }
         selfVelAt = nowMs
-        val selfAhead = 1.6
-        val sx = player.posX + selfVelX.coerceIn(-0.3, 0.3) * selfAhead - cos(yawRad) * 0.16
+        // ticks until the hook exists: one for the click to reach the server, more while the aim is still swinging in
+        val launchTicks = 1.0 + (aimError() / 15.0).coerceIn(0.0, 1.5)
+        val sx = player.posX + selfVelX * launchTicks - cos(yawRad) * 0.16
         val sy = player.posY + player.eyeHeight - 0.1
-        val sz = player.posZ + selfVelZ.coerceIn(-0.3, 0.3) * selfAhead - sin(yawRad) * 0.16
+        val sz = player.posZ + selfVelZ * launchTicks - sin(yawRad) * 0.16
 
-        // target velocity per tick, clamped so a single odd frame can't throw the aim off
-        val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) * Adaptive.rodLeadScale() + 2.0 * Adaptive.rodLeadScale()
+        // THEIR movement, split into toward/away from us and sideways (strafing)
+        val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) + launchTicks + 1.0
         val model = OpponentModel.leadVelocity(horizon)
         val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
         val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
         val aimY = target.posY + target.height * 0.5
 
+        // the toward/away part keeps the learned scale. the sideways part is what makes a strafer dodge a rod aimed
+        // at where he is: lead it by the full time the hook needs (never less than 85% of it, whatever was learned),
+        // and go a little past that in the direction he is strafing (the hook is about 1.2 wide against a player
+        // box, so a small overshoot still hits if he keeps going and catches him if he speeds up)
+        val radScale = Adaptive.rodLeadScale()
+        val latScale = maxOf(Adaptive.rodLeadScale(), 0.85) * 1.1
+        val strafeOvershoot = 0.2
+
         rodFlightTicks = -1.0
-        var flight = 0.0
+        var flight = 5.0
         var pitch = 0.0
         var yaw = 0.0
         var solved = false
 
-        for (i in 0 until 3) {
-            val lead = flight * Adaptive.rodLeadScale() + 2.0 * Adaptive.rodLeadScale() // usually less than the full lead, players change direction a lot
-            val dx = (target.posX + vx * lead) - sx
-            val dz = (target.posZ + vz * lead) - sz
+        for (i in 0 until 4) {
+            val leadT = flight + launchTicks + 1.0 // the hook is moved first on the server tick after it spawns
+            val bx = target.posX - sx
+            val bz = target.posZ - sz
+            val bd = sqrt(bx * bx + bz * bz).coerceAtLeast(0.5)
+            val ux = bx / bd
+            val uz = bz / bd
+            val vr = vx * ux + vz * uz
+            val vlx = vx - vr * ux
+            val vlz = vz - vr * uz
+            val lat = sqrt(vlx * vlx + vlz * vlz)
+
+            var px = target.posX + vr * ux * leadT * radScale + vlx * leadT * latScale
+            var pz = target.posZ + vr * uz * leadT * radScale + vlz * leadT * latScale
+            if (lat > 0.06) {
+                px += vlx / lat * strafeOvershoot
+                pz += vlz / lat * strafeOvershoot
+            }
+
+            val dx = px - sx
+            val dz = pz - sz
             val horiz = sqrt(dx * dx + dz * dz)
             if (horiz < 0.5) return null
 
