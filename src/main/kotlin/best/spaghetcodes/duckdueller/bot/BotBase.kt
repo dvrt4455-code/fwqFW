@@ -284,6 +284,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     fun onAttackEntityEvent(ev: AttackEntityEvent) {
         if (toggled() && ev.entity == mc.thePlayer) {
             attackedID = ev.target.entityId
+            OpeningPath.stop() // first swing means the fight has started
         }
     }
 

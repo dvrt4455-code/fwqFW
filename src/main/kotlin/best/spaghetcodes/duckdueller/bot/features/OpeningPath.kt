@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
@@ -12,8 +13,9 @@ import net.minecraft.entity.player.EntityPlayer
  *
  * The bot still runs mostly straight at the opponent (aim is untouched). Every now and then, at random times, it taps
  * A or D for a short random moment, so no two games take exactly the same line. Which key, how long it's held, and
- * the gap until the next tap are all random. It stops once the opponent gets close or after a random time limit, so
- * it never interferes with the combat strafing.
+ * the gap until the next tap are all random. It ends for good (for the rest of the game) as soon as the opponent is a
+ * few blocks outside attack range, either player takes a hit, the bot attacks or uses a bow, rod or potion, or a
+ * random time limit passes, so it never runs during combat.
  */
 object OpeningPath {
 
@@ -36,7 +38,9 @@ object OpeningPath {
         }
         startMs = System.currentTimeMillis()
         durationMs = RandomUtils.randomIntInRange(3000, 7000).toLong()
-        stopDistance = RandomUtils.randomDoubleInRange(10.0, 15.0).toFloat()
+        // always finish well before attack range, so it's over before any combat starts
+        val attackRange = (DuckDueller.config?.maxDistanceAttack ?: 10).toFloat()
+        stopDistance = attackRange + RandomUtils.randomDoubleInRange(4.0, 8.0).toFloat()
         nextTapMs = startMs + RandomUtils.randomIntInRange(300, 1500)
         active = true
     }
@@ -54,7 +58,10 @@ object OpeningPath {
 
         val now = System.currentTimeMillis()
         val distance = if (opponent != null) EntityUtils.getDistanceNoY(player, opponent) else Float.MAX_VALUE
-        if (now - startMs > durationMs || distance < stopDistance) {
+        // opening is over: time limit, opponent getting close, anyone took a hit, or the bot is using bow/rod/pots
+        if (now - startMs > durationMs || distance < stopDistance || player.hurtTime > 0 ||
+            (opponent is EntityPlayer && opponent.hurtTime > 0) ||
+            Mouse.isUsingProjectile() || Mouse.rodAiming || Mouse.isUsingPotion() || Mouse.isRunningAway()) {
             stop()
             return
         }
