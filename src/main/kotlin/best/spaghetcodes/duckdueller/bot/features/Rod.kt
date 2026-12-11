@@ -223,7 +223,8 @@ interface Rod {
         Tactics.beingComboed = opponentCombo >= 2
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
-        if (Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
+        // they are hitting us and we are still in reach: fight back. knocked out of reach: no lock, the rod answers
+        if (Tactics.underAttack(distance) && rawDistance < 3.6f) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
         if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
@@ -393,8 +394,10 @@ interface Rod {
             return true
         }
 
-        if (!hasRod || !Tactics.engageArmed || Tactics.inCombo(combo) || opponentCombo >= 2) return false
-        if (Mouse.isUsingPotion() || Tactics.underAttack(rawDistance)) return false
+        if (!hasRod || !Tactics.engageArmed || Tactics.inCombo(combo)) return false
+        // being comboed only stops it while they are still in reach: once their knockback has put us out of reach and
+        // they chase, this is exactly the rod that breaks the combo
+        if (Mouse.isUsingPotion() || (Tactics.underAttack(rawDistance) && rawDistance < 3.6f)) return false
         if (!Tactics.opponentComing()) return false
         val closing = OpponentModel.closingRate()
         val trigger = Tactics.engageRodTrigger(closing)

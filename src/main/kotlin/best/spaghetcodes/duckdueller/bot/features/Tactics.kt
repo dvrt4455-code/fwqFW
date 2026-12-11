@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot.features
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.player.Combat
+import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.TimeUtils
@@ -202,6 +203,102 @@ object Tactics {
         lastHitTaken = now
         hitTimes.addLast(now)
         while (hitTimes.isNotEmpty() && now - hitTimes.first() > 2500L) hitTimes.removeFirst()
+    }
+
+    // ---------- countering a hit the moment it lands ----------
+
+    @Volatile var counterChargeUntil = 0L
+    @Volatile var lastCounter = ""
+
+    /**
+     * Called from the network thread on the hurt packet for us: the exact tick we take a hit. Picks the counter for
+     * what hit us and where we end up, and does it right away on the next game tick:
+     *  - a sword hit and they are still in reach: hit straight back. Their hit doesn't make them immune, ours lands
+     *    with knockback right now, so sword out, sprint back on (getting hit drops it, a sprint hit knocks back more)
+     *    and swing
+     *  - a sword hit that knocked us out of reach while they chase: the rod is the combo breaker, throw it as they
+     *    come in (armed engage rod)
+     *  - their rod hit us: they are holding a rod, not a sword, for a moment. close enough, go in and punish that
+     *  - an arrow: they are on the bow. in rod range, rod them; further out the arrow dodging carries on
+     */
+    fun onHurt() {
+        val mc = DuckDueller.mc
+        mc.addScheduledTask {
+            try { counterHit() } catch (e: Exception) { }
+        }
+    }
+
+    private fun counterHit() {
+        val mc = DuckDueller.mc
+        val me = mc.thePlayer ?: return
+        val opp = DuckDueller.bot?.opponent() ?: return
+        val now = System.currentTimeMillis()
+        val dx = me.posX - opp.posX
+        val dz = me.posZ - opp.posZ
+        val d = sqrt(dx * dx + dz * dz).toFloat()
+        val oppHeld = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val myHeld = me.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val hasRod = (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
+
+        val kind = when {
+            OpponentModel.hookJustHit() || (oppHeld.contains("rod") && d > 3.6f) -> "rod"
+            oppHeld.contains("bow") && d > 5f -> "arrow"
+            else -> "sword"
+        }
+
+        when (kind) {
+            "sword" -> if (d <= SWING_RANGE) {
+                lastCounter = "hit back"
+                // drop whatever else is going on (a cast being aimed, the bow) and swing
+                if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
+                    Adaptive.nextRodSeq()
+                    Mouse.rodAiming = false
+                    Mouse.setUsingProjectile(false)
+                    if (Mouse.rClickDown) Mouse.rClickUp()
+                }
+                if (!myHeld.contains("sword")) Inventory.setInvItem("sword")
+                lockMelee(600)
+                Mouse.startTracking()
+                Movement.startSprinting()
+                Movement.startForward()
+                Mouse.startLeftAC()
+                if (myHeld.contains("sword")) Mouse.leftClick()
+            } else if (hasRod) {
+                lastCounter = "rod them as they chase"
+                // knocked out of reach: arm the engage rod now (it fires as soon as they come in), and don't stay
+                // locked onto the sword
+                meleeLockUntil = 0L
+                engageArmed = true
+                lastEngageAt = 0L
+            }
+            "rod" -> if (d < 6.5f) {
+                lastCounter = "punish their rod"
+                counterChargeUntil = now + 700
+                if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
+                    Adaptive.nextRodSeq()
+                    Mouse.rodAiming = false
+                    Mouse.setUsingProjectile(false)
+                    if (Mouse.rClickDown) Mouse.rClickUp()
+                }
+                if (!myHeld.contains("sword")) Inventory.setInvItem("sword")
+                lockMelee(700)
+                Mouse.startTracking()
+                Movement.startSprinting()
+                Movement.startForward()
+            } else if (hasRod) {
+                lastCounter = "rod back"
+                engageArmed = true
+                lastEngageAt = 0L
+            }
+            "arrow" -> if (d < 13f && hasRod) {
+                lastCounter = "rod the archer"
+                engageArmed = true
+                lastEngageAt = 0L
+            } else {
+                lastCounter = "close in on the archer"
+            }
+        }
+        DebugLog.event("HIT TAKEN ($kind at ${"%.2f".format(d)}) -> $lastCounter")
     }
 
     /** how many times we were hit in the last 2.5 s */
@@ -429,6 +526,7 @@ object Tactics {
         engageArmed = true
         engageCastUntil = 0L
         lastEngageAt = 0L
+        counterChargeUntil = 0L
         engageSeq = -1
         OpponentModel.reset()
         dodgeUntil = 0L
@@ -729,6 +827,7 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (lastCloseRodHit > 0 && System.currentTimeMillis() - lastCloseRodHit < 900) return true
+        if (System.currentTimeMillis() < counterChargeUntil) return true // they just rodded us: punish it
         // nothing else sends the bot in: no rod advantage, no charge (see the rod gate)
         if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) {
             Adaptive.startPunish(punishWhy) // scored over the next 2.5 s, so it learns which openings pay off

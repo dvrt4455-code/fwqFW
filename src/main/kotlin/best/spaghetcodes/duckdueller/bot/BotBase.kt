@@ -166,6 +166,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                 ticksSinceHit = 0
                             } else if (mc.thePlayer != null && entity.entityId == mc.thePlayer.entityId) {
                                 Tactics.noteHitTaken()
+                                safely("counter") { Tactics.onHurt() } // react on the exact tick we were hit
                                 LossReview.hitTaken()
                                 DebugLog.event("they hit us")
                                 onAttacked()
