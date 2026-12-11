@@ -162,7 +162,8 @@ object Combat {
     // long or short stretch, instead of a flat uniform spread
     private fun nextStrafeDelay(): Int {
         // the adaptive engine scales the hold times based on what has been working against this opponent
-        val m = Adaptive.strafeMultiplier() * OpponentModel.strafeScale() * LossReview.strafeTempoMul
+        val m = Adaptive.strafeMultiplier() * OpponentModel.strafeScale() * LossReview.strafeTempoMul *
+                (if (Tactics.inDisadvantage()) 0.7 else 1.0) // on the back foot: change direction more often
         val lo = (randomStrafeMin * m).toInt().coerceAtLeast(120)
         val hi = (randomStrafeMax * m).toInt().coerceAtLeast(lo + 50)
         val a = RandomUtils.randomIntInRange(lo, hi)

@@ -103,7 +103,9 @@ object Tactics {
         val readyMs = clickWaitMs + (if (hook != null) 100L else 0L) + (if (held.contains("rod")) 20L else 45L) + 40L
         val landTicks = readyMs / 50.0 + 1.0 + rawDistance / 1.3
         // the margin is learned from losses: if meeting them keeps losing the first hit, it rods back more
-        return if (landTicks + 0.5 - LossReview.meetBias < ticksToContact) {
+        // on the back foot meeting them is worse (they have the momentum, we may be in the air): prefer the rod
+        val backFoot = if (inDisadvantage()) 1.5 else 0.0
+        return if (landTicks + 0.5 - LossReview.meetBias - backFoot < ticksToContact) {
             meetWhy = "rod lands first (${"%.1f".format(landTicks)} < ${"%.1f".format(ticksToContact)} ticks)"
             ROD_BACK
         } else {
@@ -205,6 +207,52 @@ object Tactics {
         while (hitTimes.isNotEmpty() && now - hitTimes.first() > 2500L) hitTimes.removeFirst()
     }
 
+    // ---------- knowing when we are on the back foot ----------
+
+    @Volatile var disadvantageUntil = 0L
+    @Volatile var disadvantageWhy = ""
+    @Volatile private var disadvantageSince = 0L
+
+    fun inDisadvantage(): Boolean = System.currentTimeMillis() < disadvantageUntil
+
+    /**
+     * Every tick: are we on the back foot right now, and why. In 1.8.9 these are the moments the other player has the
+     * initiative, and walking in or trading then just feeds them hits:
+     *  - they just rodded us: knocked back, sprint gone, and they are about to charge in
+     *  - they are comboing us (2+ hits in a row with nothing back)
+     *  - we are in the air from their knockback: no strafing, no sprint reset until we land
+     *  - we hold the rod or bow while they are in sword reach with a sword
+     *  - our rod just missed and they are close
+     * It lasts a moment after the cause and ends early as soon as we land a hit of our own.
+     */
+    fun disadvantageTick(me: EntityPlayer, opp: EntityPlayer, distance: Float) {
+        val now = System.currentTimeMillis()
+        val myHeld = me.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val oppSword = opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+        var why = ""
+        var hold = 0L
+        when {
+            now - OpponentModel.lastRodTaken() < 900 -> { why = "they rodded us"; hold = 900 }
+            opponentComboNow >= 2 && now - lastHitTaken < 900 -> { why = "they are comboing us"; hold = 700 }
+            !me.onGround && me.hurtTime > 0 && distance < 6f -> { why = "knocked into the air"; hold = 400 }
+            !myHeld.contains("sword") && oppSword && distance < 3.6f -> { why = "wrong item in their reach"; hold = 300 }
+            missRecently() && distance < 5f -> { why = "our rod missed, they're close"; hold = 500 }
+        }
+        if (why.isNotEmpty()) {
+            if (!inDisadvantage()) {
+                disadvantageSince = now
+                DebugLog.event("DISADVANTAGE: $why")
+            }
+            disadvantageWhy = why
+            disadvantageUntil = maxOf(disadvantageUntil, now + hold)
+        }
+        // we landed something since it started: the initiative is back with us
+        if (inDisadvantage() && (lastSwordHit > disadvantageSince || lastRodHit > disadvantageSince)) {
+            disadvantageUntil = 0L
+            DebugLog.event("disadvantage over: we landed a hit")
+        }
+    }
+
     // ---------- countering a hit the moment it lands ----------
 
     @Volatile var counterChargeUntil = 0L
@@ -271,7 +319,8 @@ object Tactics {
                 engageArmed = true
                 lastEngageAt = 0L
             }
-            "rod" -> if (d < 6.5f) {
+            "rod" -> if (d <= 3.6f) {
+                // they rodded us from right in front: they still hold the rod, hit them before they switch
                 lastCounter = "punish their rod"
                 counterChargeUntil = now + 700
                 if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
@@ -527,6 +576,8 @@ object Tactics {
         engageCastUntil = 0L
         lastEngageAt = 0L
         counterChargeUntil = 0L
+        disadvantageUntil = 0L
+        disadvantageWhy = ""
         engageSeq = -1
         OpponentModel.reset()
         dodgeUntil = 0L
@@ -826,6 +877,7 @@ object Tactics {
      */
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
+        if (inDisadvantage()) return false // on the back foot: no running in, reset first
         if (lastCloseRodHit > 0 && System.currentTimeMillis() - lastCloseRodHit < 900) return true
         if (System.currentTimeMillis() < counterChargeUntil) return true // they just rodded us: punish it
         // nothing else sends the bot in: no rod advantage, no charge (see the rod gate)

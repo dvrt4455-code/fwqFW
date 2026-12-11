@@ -318,15 +318,28 @@ interface Rod {
                 if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod() else Tactics.lockMelee(700)
                 Mouse.rodPreAim = false
                 Mouse.startTracking()
-                Combat.stopRandomStrafe()
                 Movement.stopBackward()
                 Movement.startSprinting()
-                Movement.startForward()
+                if (Tactics.inDisadvantage()) {
+                    // on the back foot (in the air, sprint gone): running in loses the first hit anyway. stay put,
+                    // strafe away from their aim and swing the moment they step into reach (hit select)
+                    Movement.stopForward()
+                    Combat.startRandomStrafe(150, 350)
+                } else {
+                    Combat.stopRandomStrafe()
+                    Movement.startForward()
+                }
                 if (rawDistance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
                 return true
             }
         }
-        if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
+        if (Tactics.inDisadvantage() && rawDistance < 6f) {
+            // on the back foot: don't walk in. back off if they aren't chasing (S is slower than their sprint), strafe
+            // hard against their aim, and let the next cast turn it around
+            Movement.stopForward()
+            if (chased) Movement.stopBackward() else Movement.startBackward()
+            Combat.startRandomStrafe(150, 400)
+        } else if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
             // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again.
             // against a sprinting chaser S can't open space (it's slower than their sprint), so just strafe
             Movement.stopForward()
