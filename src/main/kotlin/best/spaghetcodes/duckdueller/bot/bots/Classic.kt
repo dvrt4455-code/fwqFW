@@ -6,6 +6,7 @@ import best.spaghetcodes.duckdueller.bot.BotBase
 import best.spaghetcodes.duckdueller.bot.features.Bow
 import best.spaghetcodes.duckdueller.bot.features.MovePriority
 import best.spaghetcodes.duckdueller.bot.features.Rod
+import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
@@ -57,17 +58,19 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
+        if (Tactics.isRodHit(distance)) {
+            // a rod hit isn't a combo hit. no waiting around either: the opponent has just been knocked back,
+            // so the best thing is to charge straight in while they are still off balance
+            combo--
+            Tactics.rodHit()
+            tapping = false
+            Movement.startForward()
+            return
+        }
         if (distance < 3) {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
-                if (n.contains("rod")) { // wait after hitting with the rod
-                    Combat.wTap(300)
-                    tapping = true
-                    combo--
-                    TimeUtils.setTimeout(fun () {
-                        tapping = false
-                    }, 300)
-                } else if (n.contains("sword")) {
+                if (n.contains("sword")) {
                     Mouse.rClick(RandomUtils.randomIntInRange(80, 100)) // otherwise just blockhit
                 }
             }
@@ -155,10 +158,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Mouse.startLeftAC()
             }
 
-            if ((distance in 5.7..6.5 || distance in 9.0..9.5) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
-                if (!Mouse.isUsingProjectile()) {
-                    useRod()
-                }
+            // rod first: knock them back before going in, it makes the combo much easier
+            if (Tactics.shouldRod(distance, combo, opponentCombo, EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+                useRod()
             }
 
             if (combo >= 3 && distance >= 3.2 && mc.thePlayer.onGround) {
@@ -210,6 +212,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                         }
                     }
                 }
+            }
+
+            if (Tactics.recentlyRodHit()) {
+                clear = true // charge straight in after a rod hit instead of strafing
             }
 
             handle(clear, randomStrafe, movePriority)

@@ -2,6 +2,7 @@ package best.spaghetcodes.duckdueller.bot
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.bot.player.*
 import best.spaghetcodes.duckdueller.core.KeyBindings
 import best.spaghetcodes.duckdueller.utils.*
@@ -287,6 +288,9 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         if (toggled) {
             onTick()
             Adaptive.tick(mc.thePlayer, opponent)
+            if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && mc.theWorld != null) {
+                Tactics.stepJumpTick() // hop up one block ledges instead of running into them
+            }
 
             if (StateManager.state != StateManager.States.PLAYING) {
                 ticksSinceGameStart++
@@ -451,10 +455,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         opponentCombo = 0
         ticksSinceHit = 0
         ticksSinceGameStart = 0
+        Tactics.reset()
     }
 
     private fun gameStart() {
         if (toggled()) {
+            Tactics.reset()
             if (DuckDueller.config?.sendStartMessage == true) {
                 TimeUtils.setTimeout(fun () {
                     ChatUtils.sendAsPlayer("/ac " + (DuckDueller.config?.startMessage ?: "glhf!"))

@@ -72,6 +72,9 @@ object Adaptive {
 
     fun enabled(): Boolean = DuckDueller.config?.adaptiveLearning ?: true
 
+    @Synchronized
+    fun isRetreating(): Boolean = retreating
+
     /**
      * Multiplier applied to the strafe hold times
      */

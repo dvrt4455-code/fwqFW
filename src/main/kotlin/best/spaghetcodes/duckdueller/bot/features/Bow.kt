@@ -15,9 +15,9 @@ interface Bow {
             Inventory.setInvItem("bow")
             TimeUtils.setTimeout(fun () {
                 val r = when (distance) {
-                    in 0f..7f -> RandomUtils.randomIntInRange(700, 900)
-                    in 7f..15f -> RandomUtils.randomIntInRange(1000, 1200)
-                    else -> RandomUtils.randomIntInRange(1300, 1500)
+                    in 0f..7f -> RandomUtils.randomIntInRange(600, 750)
+                    in 7f..15f -> RandomUtils.randomIntInRange(850, 1000)
+                    else -> RandomUtils.randomIntInRange(1000, 1200)
                 }
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
@@ -28,10 +28,10 @@ interface Bow {
                             Mouse.startLeftAC()
                             cb()
                         }
-                    }, RandomUtils.randomIntInRange(100, 200))
-                }, r + RandomUtils.randomIntInRange(100, 150))
-            }, RandomUtils.randomIntInRange(100, 200))
-        }, RandomUtils.randomIntInRange(50, 100))
+                    }, RandomUtils.randomIntInRange(40, 80))
+                }, r + RandomUtils.randomIntInRange(40, 80))
+            }, RandomUtils.randomIntInRange(40, 80))
+        }, RandomUtils.randomIntInRange(10, 30))
     }
 
 }

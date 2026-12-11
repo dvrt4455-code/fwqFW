@@ -1,11 +1,14 @@
 package best.spaghetcodes.duckdueller.bot.features
 
+import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.StateManager
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
+import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.Minecraft
+import kotlin.math.atan
 
 interface Rod {
 
@@ -18,12 +21,16 @@ interface Rod {
      * Switching away makes the hook despawn on its own. Reeling it in (right clicking again while it is out) is what
      * costs durability, so the bot never reels: it switches away as soon as the hook has hit or finished its flight.
      * That also means a new cast can't turn into a reel, so casts are only started while no hook is out.
+     *
+     * Everything here is tuned for speed: tiny delays, and the cast goes out as soon as the aim is close enough to
+     * hit instead of waiting for it to be perfect.
      */
     fun useRod() {
         val player = mc_.thePlayer ?: return
         if (player.fishEntity != null) return // a hook is still out, casting now would reel it in
 
         val seq = Adaptive.nextRodSeq()
+        Tactics.rodOpenerDone = true
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
@@ -32,14 +39,14 @@ interface Rod {
             if (seq != Adaptive.rodSeq) return
             Inventory.setInvItem("rod")
             TimeUtils.setTimeout(fun () {
-                // the aim eases in smoothly, so wait until it has arrived before casting
-                waitForRodAim(seq, System.currentTimeMillis() + 450) {
-                    val r = RandomUtils.randomIntInRange(100, 200)
+                // the aim is already swinging toward the target, cast as soon as it is close enough
+                waitForRodAim(seq, System.currentTimeMillis() + 220) {
+                    val r = RandomUtils.randomIntInRange(70, 90)
                     Adaptive.rodCastStarted()
                     Mouse.rClick(r)
 
                     val castAt = System.currentTimeMillis()
-                    val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 400
+                    val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
 
                     // keep aiming until after the hook has actually been launched
                     TimeUtils.setTimeout(fun () {
@@ -47,33 +54,43 @@ interface Rod {
                             Mouse.setUsingProjectile(false)
                             Mouse.rodAiming = false
                         }
-                    }, RandomUtils.randomIntInRange(120, 160))
+                    }, RandomUtils.randomIntInRange(60, 80))
 
                     // switch away once the hook connected, or after it has had time to fly
-                    switchAwayWhenDone(seq, castAt + 80, castAt + maxOf(r + 30, flightMs + 120)) {
+                    switchAwayWhenDone(seq, castAt + 50, castAt + maxOf(r + 20, flightMs + 70)) {
                         val held = mc_.thePlayer?.heldItem
                         if (held != null && !held.unlocalizedName.lowercase().contains("bow")) {
                             Inventory.setInvItem("sword")
                         }
+                        // never swing right away, and not at all while backing off to heal
                         TimeUtils.setTimeout(fun () {
-                            if (seq == Adaptive.rodSeq && StateManager.state == StateManager.States.PLAYING) {
+                            if (seq == Adaptive.rodSeq && StateManager.state == StateManager.States.PLAYING && !Adaptive.isRetreating()) {
                                 Mouse.startLeftAC()
                             }
-                        }, RandomUtils.randomIntInRange(100, 150))
+                        }, RandomUtils.randomIntInRange(30, 60))
                     }
                 }
-            }, RandomUtils.randomIntInRange(50, 90))
-        }, RandomUtils.randomIntInRange(10, 30))
+            }, RandomUtils.randomIntInRange(15, 30))
+        }, RandomUtils.randomIntInRange(3, 10))
+    }
+
+    /**
+     * How many degrees of aim error still hit: the hook is about 0.6 blocks wide, so far targets need a tighter aim
+     */
+    private fun aimTolerance(): Float {
+        val opp = DuckDueller.bot?.opponent() ?: return 4f
+        val d = EntityUtils.getDistanceNoY(mc_.thePlayer, opp).coerceAtLeast(1.5f)
+        return Math.toDegrees(atan(0.3 / d.toDouble())).toFloat().coerceIn(2f, 7f)
     }
 
     private fun waitForRodAim(seq: Int, deadline: Long, cast: () -> Unit) {
         if (seq != Adaptive.rodSeq) return
-        if (Mouse.aimError() < 3f || System.currentTimeMillis() >= deadline) {
+        if (Mouse.aimError() < aimTolerance() || System.currentTimeMillis() >= deadline) {
             cast()
         } else {
             TimeUtils.setTimeout(fun () {
                 waitForRodAim(seq, deadline, cast)
-            }, 20)
+            }, 8)
         }
     }
 
@@ -87,7 +104,7 @@ interface Rod {
         } else {
             TimeUtils.setTimeout(fun () {
                 switchAwayWhenDone(seq, earliest, deadline, done)
-            }, 20)
+            }, 10)
         }
     }
 

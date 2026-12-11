@@ -78,16 +78,17 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
+        if (Tactics.isRodHit(distance)) {
+            // a rod hit isn't a combo hit, and there's no waiting: charge in while they are knocked back
+            combo--
+            Tactics.rodHit()
+            tapping = false
+            Movement.startForward()
+            return
+        }
         if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
             val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
-            if (n.contains("rod")) { // wait after hitting with the rod
-                Combat.wTap(300)
-                tapping = true
-                combo--
-                TimeUtils.setTimeout(fun () {
-                    tapping = false
-                }, 300)
-            } else if (n.contains("sword")) {
+            if (n.contains("sword")) {
                 if (distance < 2) {
                     Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
                 } else {
@@ -195,7 +196,8 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             }
 
             if (!Mouse.isUsingProjectile() && !Mouse.isRunningAway() && !Mouse.isUsingPotion() && !Mouse.rClickDown && System.currentTimeMillis() - lastGap > 2500) {
-                if ((distance in 5.7..6.5 || distance in 9.0..9.5) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+                if (Tactics.shouldRod(distance, combo, opponentCombo, EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+                    // rod first: knock them back before going in, it makes the combo much easier
                     useRod()
                 } else if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                     if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000) {
@@ -270,6 +272,10 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
 
             if (WorldUtils.blockInPath(mc.thePlayer, RandomUtils.randomIntInRange(3, 7), 1f) == Blocks.fire) {
                 Movement.singleJump(RandomUtils.randomIntInRange(200, 400))
+            }
+
+            if (Tactics.recentlyRodHit()) {
+                clear = true // charge straight in after a rod hit instead of strafing
             }
 
             handle(clear, randomStrafe, movePriority)

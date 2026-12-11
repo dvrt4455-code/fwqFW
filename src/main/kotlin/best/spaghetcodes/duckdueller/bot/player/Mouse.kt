@@ -59,8 +59,15 @@ object Mouse {
     private var noisePitch = 0f
     private var lastFrameNs = 0L
 
-    private val stiffness = 9.0f // how hard the aim pulls toward the target (per second)
-    private val accelTime = 8.0f // max acceleration as a multiple of max speed (per second)
+    private val stiffness = 24.0f // how hard the aim pulls toward the target (per second)
+    private val accelTime = 30.0f // max acceleration as a multiple of max speed (per second)
+    private val speedBoost = 3.0f // multiplier on the configured look speeds
+    private val rodSpeedBoost = 5.0f // rod aiming has to be quick
+
+    // how fast the aim target itself is moving (degrees per second), used to lead it between game ticks
+    private var targetYawRate = 0f
+    private var targetPitchRate = 0f
+    private var lastTargetNs = 0L
 
     /**
      * Angular distance in degrees between where we're looking and where the aim wants to be.
@@ -73,8 +80,30 @@ object Mouse {
         return MathHelper.sqrt_float(ey * ey + ep * ep)
     }
 
+    /**
+     * True while swinging would be wrong: aiming or throwing something, holding something that isn't a weapon, or
+     * backing off to heal with the opponent out of reach. This is what stops the bot waving its sword around while
+     * it is rod spamming.
+     */
+    fun attackBlocked(): Boolean {
+        val player = DuckDueller.mc.thePlayer ?: return true
+        if (rodAiming || _usingProjectile || _usingPotion) return true
+        val held = player.heldItem
+        if (held != null) {
+            val n = held.unlocalizedName.lowercase()
+            if (n.contains("rod") || n.contains("bow") || n.contains("pearl") || n.contains("potion") || n.contains("apple")) {
+                return true
+            }
+        }
+        if (Adaptive.isRetreating()) {
+            val opp = DuckDueller.bot?.opponent()
+            if (opp == null || EntityUtils.getDistanceNoY(player, opp) > 3.4f) return true
+        }
+        return false
+    }
+
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem) {
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem && !attackBlocked()) {
             DuckDueller.mc.thePlayer.swingItem()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
@@ -93,7 +122,7 @@ object Mouse {
     }
 
     fun startLeftAC() {
-        if (DuckDueller.bot?.toggled() == true) {
+        if (DuckDueller.bot?.toggled() == true && !attackBlocked()) {
             leftAC = true
         }
     }
@@ -200,6 +229,7 @@ object Mouse {
                     if (runningRotations == null) {
                         runningRotations = rotations
                         runningRotations!![0] += 180 + RandomUtils.randomDoubleInRange(-5.0, 5.0).toFloat()
+                        runningRotations!![1] = 8f // look ahead while running, not down at the floor
                     }
                     rotations = runningRotations!!
                 }
@@ -220,22 +250,46 @@ object Mouse {
                 // instead of locking on perfectly. kept tiny while aiming a projectile.
                 val driftScale = if (rodAiming || _usingProjectile) 0.3f else 1.0f
                 val t = System.currentTimeMillis() / 1000.0
-                val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8).toFloat() * driftScale
-                val driftPitch = (cos(t * 1.3 + aimPhase) * 0.5).toFloat() * driftScale
+                val driftYaw = (sin(t * 1.7 + aimPhase) * 0.5).toFloat() * driftScale
+                val driftPitch = (cos(t * 1.3 + aimPhase) * 0.3).toFloat() * driftScale
 
-                targetYaw = rotations[0] + noiseYaw + driftYaw
-                targetPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
+                val newYaw = rotations[0] + noiseYaw + driftYaw
+                val newPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
 
-                val factor = when (EntityUtils.getDistanceNoY(player, opponent)) {
-                    in 0f..10f -> 1.0f
-                    in 10f..20f -> 0.6f
-                    in 20f..30f -> 0.4f
-                    else -> 0.2f
+                // how fast is the target moving? lets the render-frame follower lead it instead of lagging behind
+                val nowNs = System.nanoTime()
+                val dtT = (nowNs - lastTargetNs) / 1_000_000_000.0f
+                if (hasTarget && dtT in 0.02f..0.15f) {
+                    val dY = MathHelper.wrapAngleTo180_float(newYaw - targetYaw)
+                    val dP = newPitch - targetPitch
+                    if (abs(dY) < 40f && abs(dP) < 40f) {
+                        targetYawRate += ((dY / dtT).coerceIn(-1200f, 1200f) - targetYawRate) * 0.6f
+                        targetPitchRate += ((dP / dtT).coerceIn(-800f, 800f) - targetPitchRate) * 0.6f
+                    } else {
+                        targetYawRate = 0f
+                        targetPitchRate = 0f
+                    }
+                } else {
+                    targetYawRate = 0f
+                    targetPitchRate = 0f
                 }
+                lastTargetNs = nowNs
+
+                targetYaw = newYaw
+                targetPitch = newPitch
+
+                val fast = rodAiming || _usingProjectile
+                val factor = if (fast) 1.0f else when (EntityUtils.getDistanceNoY(player, opponent)) {
+                    in 0f..10f -> 1.0f
+                    in 10f..20f -> 0.85f
+                    in 20f..30f -> 0.65f
+                    else -> 0.45f
+                }
+                val boost = if (rodAiming) rodSpeedBoost else speedBoost
 
                 // config values are degrees per tick, convert to degrees per second
-                maxSpeedH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor * 20f
-                maxSpeedV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor * 20f
+                maxSpeedH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor * 20f * boost
+                maxSpeedV = maxOf((DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor * 20f * boost, if (rodAiming) 600f else 250f)
                 hasTarget = true
             }
         } else {
@@ -263,11 +317,13 @@ object Mouse {
         }
         if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
 
-        val errYaw = MathHelper.wrapAngleTo180_float(targetYaw - player.rotationYaw)
-        val errPitch = targetPitch - player.rotationPitch
+        // the target was last updated up to a tick ago, move it forward by how far it has probably travelled since
+        val sinceTick = ((now - lastTargetNs) / 1_000_000_000.0f).coerceIn(0f, 0.08f)
+        val errYaw = MathHelper.wrapAngleTo180_float(targetYaw + targetYawRate * sinceTick - player.rotationYaw)
+        val errPitch = targetPitch + targetPitchRate * sinceTick - player.rotationPitch
 
-        val wantYawVel = (errYaw * stiffness).coerceIn(-maxSpeedH, maxSpeedH)
-        val wantPitchVel = (errPitch * stiffness).coerceIn(-maxSpeedV, maxSpeedV)
+        val wantYawVel = (errYaw * stiffness + targetYawRate).coerceIn(-maxSpeedH, maxSpeedH)
+        val wantPitchVel = (errPitch * stiffness + targetPitchRate).coerceIn(-maxSpeedV, maxSpeedV)
 
         yawVel = approach(yawVel, wantYawVel, maxSpeedH * accelTime * dt)
         pitchVel = approach(pitchVel, wantPitchVel, maxSpeedV * accelTime * dt)

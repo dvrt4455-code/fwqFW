@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.settings.KeyBinding
@@ -78,6 +79,8 @@ object Movement {
     }
 
     fun stopJumping() {
+        // a step jump is in progress, don't let the bot's normal logic cancel it halfway
+        if (System.currentTimeMillis() < Tactics.forceJumpUntil) return
         if (DuckDueller.bot?.toggled() == true) {
             jumping = false
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindJump.keyCode, false)
