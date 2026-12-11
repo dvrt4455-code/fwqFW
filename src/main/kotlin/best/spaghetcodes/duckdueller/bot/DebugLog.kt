@@ -100,15 +100,24 @@ object DebugLog {
         }
     }
 
+    // the disk write happens on its own thread: a write on the game thread (or the network thread waiting for the
+    // lock) is a hitch the server can notice
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "duckdueller-debuglog").apply { isDaemon = true }
+    }
+
     private fun flushLocked() {
         val f = file
         if (f == null || buf.isEmpty()) return
-        try {
-            f.appendText(buf.toString())
-        } catch (e: Exception) {
-            // a debug log must never get in the way
-        }
+        val text = buf.toString()
         buf.setLength(0)
         lastFlush = System.currentTimeMillis()
+        writer.execute {
+            try {
+                f.appendText(text)
+            } catch (e: Exception) {
+                // a debug log must never get in the way
+            }
+        }
     }
 }

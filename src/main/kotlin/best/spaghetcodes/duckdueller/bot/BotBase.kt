@@ -825,10 +825,14 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     class PacketReader(private val container: BotBase) : SimpleChannelInboundHandler<Packet<*>>(false) {
 
         override fun channelRead0(ctx: ChannelHandlerContext?, msg: Packet<*>?) {
-            if (msg != null) {
-                container.onPacket(msg)
-            }
+            // nothing of ours may run on the network thread: anything slow here (the debug log, locks) holds up
+            // every packet behind it, including the knockback and the anticheat's check packets that come with a
+            // hit, and the server then lags us back for answering late. pass it on first, look at it on the main
+            // thread (queued after the game's own handling of it)
             ctx?.fireChannelRead(msg)
+            if (msg != null) {
+                DuckDueller.mc.addScheduledTask { container.onPacket(msg) }
+            }
         }
 
     }

@@ -979,6 +979,11 @@ object Tactics {
         if (distance <= maxOf(CLOSE_HIT_DISTANCE, ourReach() + 1.2f).coerceAtMost(6.5f)) {
             lastCloseRodHit = now
             openedWithRod = true
+            // nothing rod related may hold the bot back now: the engage hold and the pre-aim end, it goes in
+            engageCastUntil = 0L
+            rodPressUntil = 0L
+            rodBackOffUntil = 0L
+            Mouse.rodPreAim = false
             DebugLog.event("rod knockback landed at ${"%.2f".format(distance)}: fight is open")
             // the advantage is now: sword out right away (it drops the hook too) so the charge starts this tick
             DuckDueller.mc.addScheduledTask {
@@ -1184,7 +1189,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < theirReach() + 0.1f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
+        val forced = !hasRod || rodAdvantageLive(distance) || (now < meleeLockUntil && distance < theirReach() + 0.1f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
         var on = raw
         // a decision sticks only for a moment (just enough to stop flickering): slow switching is what let players
         // walk into us while we were still "rodding"
@@ -1558,6 +1563,9 @@ object Tactics {
         val player = mc.thePlayer ?: return
         val world = mc.theWorld ?: return
         if (!player.onGround) return
+        // being knocked back: the "heading" below would be the knockback, and a jump now is a jump reset in all but
+        // name (it fired even with the jump reset switched off)
+        if (player.hurtTime > 0) return
 
         val now = System.currentTimeMillis()
         if (now - lastStepJump < 250) return

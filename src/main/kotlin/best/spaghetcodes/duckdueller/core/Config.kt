@@ -153,7 +153,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         description = "A slight hand tremor and aim noise while drawing the bow, faded out before the arrow is released.",
         category = "Combat",
     )
-    val humanizedBow = true
+    var humanizedBow = true
 
     @Property(
         type = PropertyType.SWITCH,
@@ -161,7 +161,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         description = "Jump the moment knockback lands to take less of it. Turn off to test if it causes lag backs.",
         category = "Combat",
     )
-    val jumpReset = true
+    var jumpReset = true
 
     @Property(
         type = PropertyType.NUMBER,
