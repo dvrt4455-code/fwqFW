@@ -721,6 +721,7 @@ object Tactics {
      * clearly works better it stops doing it.
      */
     fun onSelfVelocity() {
+        if (DuckDueller.config?.jumpReset == false) return
         val mc = DuckDueller.mc
         val me = mc.thePlayer ?: return
         val opp = DuckDueller.bot?.opponent() ?: return
@@ -765,6 +766,7 @@ object Tactics {
 
     /** scores the last jump reset decision: were we hit again within 800 ms */
     fun jumpResetTick(me: EntityPlayer, distance: Float) {
+        if (DuckDueller.config?.jumpReset == false) return
         val now = System.currentTimeMillis()
         val h = me.hurtTime
         val newHit = h > jrPrevHurt && h >= 8

@@ -156,6 +156,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val humanizedBow = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Jump Reset",
+        description = "Jump the moment knockback lands to take less of it. Turn off to test if it causes lag backs.",
+        category = "Combat",
+    )
+    val jumpReset = true
+
+    @Property(
         type = PropertyType.NUMBER,
         name = "Max Look Distance",
         description = "How close the opponent has to be before the bot starts tracking them",
