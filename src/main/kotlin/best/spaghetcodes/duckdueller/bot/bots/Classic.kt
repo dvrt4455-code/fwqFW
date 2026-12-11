@@ -108,6 +108,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Mouse.stopTracking()
             }
 
+            // dodge arrows while the opponent has a bow drawn
+            if (Tactics.dodgeTick(opponent()!!, distance)) {
+                return
+            }
+
             // very low health compared to the opponent: back away, spam the rod, heal
             if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
                 return

@@ -1,8 +1,11 @@
 package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.player.Combat
+import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.TimeUtils
+import net.minecraft.entity.player.EntityPlayer
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -43,7 +46,48 @@ object Tactics {
 
     private var lastStepJump = 0L
 
+    // ---------- bow dodging ----------
+
+    private var dodgeUntil = 0L
+    private var dodging = false
+
+    /**
+     * Dodges arrows. While the opponent has a bow drawn (and for a moment after, while the arrow is in the air) the
+     * bot keeps closing in but zig-zags with quick A/D changes and jumps, which makes it much harder to hit.
+     * Returns true while it is in control, the caller should skip its normal logic then.
+     */
+    fun dodgeTick(opponent: EntityPlayer, distance: Float): Boolean {
+        val now = System.currentTimeMillis()
+        val busy = Mouse.isUsingProjectile() || Mouse.rClickDown || Mouse.isUsingPotion()
+
+        val held = opponent.heldItem?.unlocalizedName?.lowercase() ?: ""
+        // the "eating" flag is what other players send while they draw a bow
+        if (!busy && held.contains("bow") && opponent.isEating && distance > 6f && distance < 45f) {
+            dodgeUntil = now + 700 // keep dodging while the arrow is still flying
+        }
+
+        if (busy || now >= dodgeUntil) {
+            if (dodging) {
+                dodging = false
+                Combat.stopRandomStrafe()
+            }
+            return false
+        }
+
+        dodging = true
+        Mouse.startTracking()
+        Mouse.stopLeftAC()
+        Movement.startSprinting()
+        Movement.stopBackward()
+        Movement.startForward()
+        Combat.startRandomStrafe(120, 320)
+        Movement.startJumping()
+        return true
+    }
+
     fun reset() {
+        dodgeUntil = 0L
+        dodging = false
         forceJumpUntil = 0L
         lastRodHit = 0L
         lastCloseRodHit = 0L
