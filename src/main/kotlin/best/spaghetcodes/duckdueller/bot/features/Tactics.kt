@@ -73,7 +73,7 @@ object Tactics {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
             } else if (inMelee && now - lastBackup > 1500) {
                 // decide once per entry into melee, most of the time it backs up, sometimes it just trades
-                if (Math.random() < Adaptive.backupChance() * 0.5) {
+                if (Math.random() < (Adaptive.backupChance() + LossReview.backupBiasAdd).coerceIn(0.0, 1.0) * 0.5) {
                     lastBackup = now
                     backupUntil = now + 450 + (Math.random() * 350).toLong()
                     on = true

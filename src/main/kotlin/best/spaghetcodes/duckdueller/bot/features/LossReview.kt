@@ -28,9 +28,11 @@ object LossReview {
         var castRange = 0.0      // added to the farthest distance a cast starts from
         var meleeEnter = 0.0     // added to the distance where the bot starts swinging
         var swordPhase = 1600.0  // how long a sword-only stretch lasts before it rods again
+        var strafeTempo = 1.0    // multiplier on how long A/D is held: below 1 changes direction faster
+        var backupBias = 0.0     // added to the chance of backing up when there is no advantage
         var reviews = 0
         var prevOppHpEnd = -1.0
-        var prev: DoubleArray? = null // castRange, meleeEnter, swordPhase before the last change
+        var prev: DoubleArray? = null // castRange, meleeEnter, swordPhase, strafeTempo, backupBias before the last change
         val frozen = HashMap<String, Int>()
     }
 
@@ -46,6 +48,8 @@ object LossReview {
     val castRangeAdd: Double get() = current().castRange
     val meleeEnterAdd: Double get() = current().meleeEnter
     val swordPhaseMs: Double get() = current().swordPhase
+    val strafeTempoMul: Double get() = current().strafeTempo
+    val backupBiasAdd: Double get() = current().backupBias
 
     private const val RANGE_MIN = -3.0
     private const val RANGE_MAX = 3.0
@@ -53,6 +57,10 @@ object LossReview {
     private const val MELEE_MAX = 0.8
     private const val PHASE_MIN = 700.0
     private const val PHASE_MAX = 2200.0
+    private const val TEMPO_MIN = 0.6
+    private const val TEMPO_MAX = 1.4
+    private const val BACKUP_MIN = -0.3
+    private const val BACKUP_MAX = 0.4
 
     // ---- this match, our side ----
     private var casts = 0
@@ -163,12 +171,12 @@ object LossReview {
             // was the last change a mistake? the opponent had more health left than after the previous loss
             val pv = t.prev
             if (pv != null && t.prevOppHpEnd >= 0 && lastOppHp > t.prevOppHpEnd + 4.0) {
-                t.castRange = pv[0]; t.meleeEnter = pv[1]; t.swordPhase = pv[2]
-                for (k in listOf("range", "melee", "phase")) t.frozen[k] = 3
+                t.castRange = pv[0]; t.meleeEnter = pv[1]; t.swordPhase = pv[2]; t.strafeTempo = pv[3]; t.backupBias = pv[4]
+                for (k in listOf("range", "melee", "phase", "strafe", "backup")) t.frozen[k] = 3
                 notes.add("[$label] last change made it worse, undone")
             }
             t.prevOppHpEnd = lastOppHp
-            val before = doubleArrayOf(t.castRange, t.meleeEnter, t.swordPhase)
+            val before = doubleArrayOf(t.castRange, t.meleeEnter, t.swordPhase, t.strafeTempo, t.backupBias)
             fun free(k: String) = (t.frozen[k] ?: 0) <= 0
 
             // rod mostly missing: cast from closer, where the hook has less time to be dodged
@@ -196,8 +204,27 @@ object LossReview {
                 notes.add("[$label] lost the sword trades ($swordHits dealt, $swordTrades taken): swinging from further out")
             }
 
+            // movement: getting hit a lot, by rods from range or by the sword, means the movement is too predictable
+            if ((roddedUs >= 4 || (swordTrades >= 6 && swordTrades > swordHits * 2)) && free("strafe")) {
+                t.strafeTempo = (t.strafeTempo * 0.85).coerceIn(TEMPO_MIN, TEMPO_MAX)
+                notes.add("[$label] got hit a lot ($roddedUs rods, $swordTrades sword hits): changing strafe direction faster")
+            } else if (hitsTaken <= 4 && casts >= 8 && free("strafe")) {
+                // lost without being hit much: the strafing is fine, maybe too busy to aim and hit, calm it down a little
+                t.strafeTempo = (t.strafeTempo * 1.1).coerceIn(TEMPO_MIN, TEMPO_MAX)
+                notes.add("[$label] hardly got hit, strafing a bit slower")
+            }
+            // backing up: with no rod landing and sword trades being lost, give it more room to rod from; against a
+            // runner, backing off only gives them more room to get away
+            if (hitRate < 0.3 && swordTrades >= 6 && free("backup")) {
+                t.backupBias = (t.backupBias + 0.15).coerceIn(BACKUP_MIN, BACKUP_MAX)
+                notes.add("[$label] rod missing and trades lost: backing up more to get room for the rod")
+            } else if (type == "runner" && free("backup")) {
+                t.backupBias = (t.backupBias - 0.15).coerceIn(BACKUP_MIN, BACKUP_MAX)
+                notes.add("[$label] lost to a runner: backing up less, chasing more")
+            }
+
             for (k in t.frozen.keys.toList()) t.frozen[k] = (t.frozen[k] ?: 0) - 1
-            val after = doubleArrayOf(t.castRange, t.meleeEnter, t.swordPhase)
+            val after = doubleArrayOf(t.castRange, t.meleeEnter, t.swordPhase, t.strafeTempo, t.backupBias)
             t.prev = if (!before.contentEquals(after)) before else null
             t.reviews++
         }
@@ -206,10 +233,10 @@ object LossReview {
         val summary = "Loss review vs $opponentName (looks like a $type): rod $rodHits/$casts, rodded back $roddedUs, rod hits to sword hits $converted/$rodHits, they hit back after our rod $oppPunishes, sword hits $swordHits dealt / $swordTrades taken"
         ChatUtils.info(summary)
         if (notes.isEmpty()) ChatUtils.info("Loss review: nothing stood out, settings unchanged") else notes.forEach { ChatUtils.info("Loss review: $it") }
-        DebugLog.event("loss review: $summary | ${notes.joinToString("; ")} | now range=${castRangeAdd} melee=${meleeEnterAdd} phase=${swordPhaseMs}")
+        DebugLog.event("loss review: $summary | ${notes.joinToString("; ")} | now range=${castRangeAdd} melee=${meleeEnterAdd} phase=${swordPhaseMs} strafe=${strafeTempoMul} backup=${backupBiasAdd}")
     }
 
-    fun line(): String = "review: ${opponentType()} range ${"%+.1f".format(castRangeAdd)}, melee ${"%+.1f".format(meleeEnterAdd)}, sword ${swordPhaseMs.toInt()}ms ($reviews losses reviewed)"
+    fun line(): String = "review: ${opponentType()} range ${"%+.1f".format(castRangeAdd)}, melee ${"%+.1f".format(meleeEnterAdd)}, sword ${swordPhaseMs.toInt()}ms, strafe x${"%.2f".format(strafeTempoMul)}, backup ${"%+.2f".format(backupBiasAdd)} ($reviews losses reviewed)"
 
     // ---------- persistence ----------
 
@@ -229,6 +256,8 @@ object LossReview {
                 t.castRange = (v["castRange"] ?: 0.0).coerceIn(RANGE_MIN, RANGE_MAX)
                 t.meleeEnter = (v["meleeEnter"] ?: 0.0).coerceIn(MELEE_MIN, MELEE_MAX)
                 t.swordPhase = (v["swordPhase"] ?: 1600.0).coerceIn(PHASE_MIN, PHASE_MAX)
+                t.strafeTempo = (v["strafeTempo"] ?: 1.0).coerceIn(TEMPO_MIN, TEMPO_MAX)
+                t.backupBias = (v["backupBias"] ?: 0.0).coerceIn(BACKUP_MIN, BACKUP_MAX)
                 t.reviews = (v["reviews"] ?: 0.0).toInt()
             }
         } catch (e: Exception) {
@@ -242,7 +271,7 @@ object LossReview {
             f.parentFile?.mkdirs()
             val d = HashMap<String, HashMap<String, Double>>()
             for ((k, t) in tunes) {
-                d[k] = hashMapOf("castRange" to t.castRange, "meleeEnter" to t.meleeEnter, "swordPhase" to t.swordPhase, "reviews" to t.reviews.toDouble())
+                d[k] = hashMapOf("castRange" to t.castRange, "meleeEnter" to t.meleeEnter, "swordPhase" to t.swordPhase, "strafeTempo" to t.strafeTempo, "backupBias" to t.backupBias, "reviews" to t.reviews.toDouble())
             }
             d["_meta"] = hashMapOf("reviews" to reviews.toDouble())
             f.writeText(Gson().toJson(d))

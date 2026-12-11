@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
+import best.spaghetcodes.duckdueller.bot.features.LossReview
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.RandomUtils
@@ -111,7 +112,7 @@ object Combat {
     // long or short stretch, instead of a flat uniform spread
     private fun nextStrafeDelay(): Int {
         // the adaptive engine scales the hold times based on what has been working against this opponent
-        val m = Adaptive.strafeMultiplier() * OpponentModel.strafeScale()
+        val m = Adaptive.strafeMultiplier() * OpponentModel.strafeScale() * LossReview.strafeTempoMul
         val lo = (randomStrafeMin * m).toInt().coerceAtLeast(120)
         val hi = (randomStrafeMax * m).toInt().coerceAtLeast(lo + 50)
         val a = RandomUtils.randomIntInRange(lo, hi)
