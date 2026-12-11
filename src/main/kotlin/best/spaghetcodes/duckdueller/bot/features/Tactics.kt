@@ -1095,12 +1095,13 @@ object Tactics {
         if (distance > 9f || distance < theirReach()) return ""
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         return when {
-            opp.isEating -> if (held.contains("bow")) "drawing their bow" else if (held.contains("sword")) "blocking" else "eating"
-            OpponentModel.theirHookOut && !held.contains("sword") -> "their rod is out"
-            OpponentModel.airborne && !OpponentModel.jumpingIn() -> "in the air"
+            // (removed: "moving in a straight line" - that included someone running straight at us, "in the air" -
+            // everyday strafe jumping, and "blocking": each sent the bot walking into fights it wasn't ready for)
+            behindOnHp() || beingComboed || inDisadvantage() -> ""
+            opp.isEating && !held.contains("sword") -> if (held.contains("bow")) "drawing their bow" else "eating"
+            OpponentModel.theirHookOut && !held.contains("sword") && OpponentModel.approachSpeed() < 0.1 -> "their rod is out"
             OpponentModel.standing -> "standing still"
-            OpponentModel.strafeRate < 0.5 && OpponentModel.speed() > 0.05 -> "moving in a straight line"
-            (opponentAimOffset()?.let { kotlin.math.abs(it) > 60.0 } ?: false) -> "looking away"
+            (opponentAimOffset()?.let { kotlin.math.abs(it) > 100.0 } ?: false) -> "looking away"
             else -> ""
         }
     }
@@ -1426,38 +1427,52 @@ object Tactics {
     fun openingNow(): Boolean = System.currentTimeMillis() < openingUntil
 
     private fun readOpening(me: EntityPlayer, opp: EntityPlayer, d: Float): String? {
-        if (beingComboed || opponentComboNow >= 2) return null
+        if (beingComboed || opponentComboNow >= 1 || inDisadvantage()) return null
+        if (System.currentTimeMillis() - lastHitTaken < 800) return null // they just hit us: not an opening
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
-        val sword = held.contains("sword")
         val aimOff = opponentAimOffset()?.let { abs(it) } ?: 0.0
-        val speed = OpponentModel.speed()
-        // afk / standing still, not swinging: nothing to fear, walk in and hit
+        val behind = behindOnHp()
+        // afk / standing still and not swinging: nothing to fear
         if (OpponentModel.stillTicks() >= 20 && OpponentModel.sinceSwing() > 1500 && d < 14f) return "standing still"
-        // looking well away from us: they can't hit what they don't look at
-        if (aimOff > 70.0 && d < 9f) return "looking away"
-        // drawing a bow / eating: slowed to a crawl, no swinging until they let go
-        if (opp.isEating && (held.contains("bow") || held.contains("apple") || held.contains("potion") || held.contains("food") || !sword) && d < 9f) return "using an item"
-        // holding the rod or the bow (not drawing): a switch away from the sword, a tick or two before they can swing
-        if (!sword && (held.contains("rod") || held.contains("bow")) && d < 6f && !OpponentModel.incomingHook) return "no sword in hand"
-        // knocked back and flying away from us (our hit or rod, any hit): their sprint is gone, follow it up
-        if (opp.hurtTime > 4 && OpponentModel.awaySpeed() > 0.12 && d < 7f) return "knocked back"
-        // in the air and not jumping at us: they can't change direction until they land, easy to catch and hit
-        if (OpponentModel.airborne && !OpponentModel.jumpingIn() && OpponentModel.approachSpeed() < 0.05 && d < 5.5f) return "in the air"
-        // slow, no sprint, not coming at us, for a while: they are not ready to fight
-        if (speed < 0.08 && !opp.isSprinting && OpponentModel.approachSpeed() < 0.05 && OpponentModel.stillTicks() >= 6 && d < 8f) return "slow, no sprint"
+        // drawing a bow / eating: slowed to a crawl, can't swing until they let go
+        if (opp.isEating && !held.contains("sword") && d < 9f) return "using an item"
+        // behind on health: only the two safe ones above
+        if (behind) return null
+        // after OUR hit: knocked back and flying away from us, their sprint gone
+        if (opp.hurtTime > 4 && OpponentModel.awaySpeed() > 0.12 && d < 7f &&
+            (System.currentTimeMillis() - lastSwordHit < 500 || System.currentTimeMillis() - lastRodHit < 500)) return "knocked back"
+        // turned right away from us (not a flick of the mouse: it has to last, see openingTick)
+        if (aimOff > 100.0 && d < 8f) return "looking away"
+        // bow in hand (not drawing) up close: a switch away from the sword. (a rod in hand is not: rodders are dangerous)
+        if (held.contains("bow") && d < 5f) return "bow in hand"
         return null
     }
 
+    private var candidateWhy = ""
+    private var candidateSince = 0L
+
     fun openingTick(me: EntityPlayer, opp: EntityPlayer, d: Float) {
-        val why = readOpening(me, opp, d) ?: return
         val now = System.currentTimeMillis()
-        openingUntil = now + 500 // refreshed every tick while it lasts, gone half a second after
+        val why = readOpening(me, opp, d)
+        if (why == null) {
+            candidateWhy = ""
+            candidateSince = 0L
+            return
+        }
+        // it has to last a moment (a few ticks), so one odd reading doesn't send the bot in. a knockback we caused
+        // is acted on at once
+        if (why != candidateWhy) {
+            candidateWhy = why
+            candidateSince = now
+        }
+        val need = when (why) { "knocked back" -> 0L; "looking away" -> 300L; else -> 150L }
+        if (now - candidateSince < need) return
+        openingUntil = now + 300 // refreshed every tick while it lasts, gone 0.3s after
         if (why != openingWhy || now - lastOpeningLog > 2000) {
             lastOpeningLog = now
             DebugLog.event("OPENING ($why) at ${"%.1f".format(d)}: going in")
         }
         openingWhy = why
-        openedWithRod = true // the fight is open: the swing rule lets the sword work
     }
 
     fun engagementTick(rawDistance: Float) {
@@ -1500,7 +1515,7 @@ object Tactics {
     private var lastHeldBackLog = 0L
     fun attackAllowed(): Boolean {
         val now = System.currentTimeMillis()
-        if (openedWithRod || rodAdvantageLive(4f)) return true
+        if (openedWithRod || rodAdvantageLive(4f) || openingNow()) return true
         if (now - lastHitTaken < 1500 || beingComboed) return true
         if (bigHpLead()) return true
         val me = DuckDueller.mc.thePlayer ?: return true
