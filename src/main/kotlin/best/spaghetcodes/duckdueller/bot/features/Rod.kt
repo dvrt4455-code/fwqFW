@@ -178,19 +178,12 @@ interface Rod {
     }
 
     private fun flickRod(seq: Int) {
-        // no "is the hook still there?" check: with high ping the client often hasn't even seen the hook arrive yet,
-        // and skipping the flick then left the hook alive on the server with the rod in hand -> the next cast reeled
-        // it in (durability). every cast gets its hotbar switch, always
-        DebugLog.event("flick away to drop hook")
+        // no "is the hook still there?" check: with high ping the client often hasn't even seen the hook arrive yet.
+        // every cast gets its hotbar switch, always: off the rod and onto the sword, and the bot STAYS on the sword.
+        // the rod only comes back out for the next cast itself (useRod selects it right before throwing), so between
+        // casts there is never a rod in hand with a hook that might still be out, even if the opponent runs off
+        DebugLog.event("switch to sword to drop hook")
         Inventory.setInvItem("sword")
-        // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
-        TimeUtils.setTimeout(fun () {
-            if (StateManager.state != StateManager.States.PLAYING) return
-            // the gate let go (a rod hit landed, a combo started): stay on the sword
-            if (opponentInMelee()) return
-            val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
-            if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
-        }, RandomUtils.randomIntInRange(150, 180)) // the sword has to be held across at least 2 server ticks, even with ping jitter
     }
 
     private fun opponentInMelee(): Boolean {

@@ -380,7 +380,9 @@ object Mouse {
         // instead, so the use key never stays down on a rod with a hook out
         if (ev.phase == TickEvent.Phase.START) {
             val p = DuckDueller.mc.thePlayer
-            if (p != null && p.fishEntity != null && DuckDueller.bot?.toggled() == true &&
+            // (also for a couple of seconds after a cast: with high ping our client may not have seen the hook yet)
+            val hookMaybeOut = p != null && (p.fishEntity != null || System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast < 2000)
+            if (p != null && hookMaybeOut && DuckDueller.bot?.toggled() == true &&
                 p.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true &&
                 DuckDueller.mc.gameSettings.keyBindUseItem.isKeyDown) {
                 rClickDown = false
