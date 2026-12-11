@@ -61,6 +61,13 @@ object Brain {
         val now = System.currentTimeMillis()
         if (Tactics.opponentComboNow < 1 || now - Tactics.lastHitTaken > 1200) return false
         if (d <= Tactics.ourReach() + 0.2f || d > 8f) return false
+        // chasing us down fast: if they'd be in reach before the rod lands, it isn't a combo breaker, it's a free
+        // hit for them (the bot stands there holding the rod). then DEFEND: sword, meet them sprinting
+        val approach = OpponentModel.approachSpeed()
+        if (approach > 0.12 && d > Tactics.theirReach()) {
+            val throwTicks = 2.0 + Tactics.pingTicks() * 0.5 + d / 1.3
+            if ((d - Tactics.theirReach()) / approach < throwTicks) return false
+        }
         return rodReadyNow(me)
     }
 
