@@ -90,7 +90,7 @@ object DebugLog {
         line.append(" hook=").append(if (me.fishEntity != null) "out" else "none")
         line.append(" hp=").append(String.format("%.0f/%.0f", me.health, opp.health))
         line.append(" combo=").append(combo).append("/").append(opponentCombo)
-        line.append(" advantage=").append(if (System.currentTimeMillis() - Tactics.lastCloseRodHit < 1400) "yes" else "no")
+        line.append(" advantage=").append(Tactics.advantageScore)
         line.append(" miss=").append(if (Tactics.missRecently()) "recent" else "-")
         line.append(" opp:").append(OpponentModel.label())
         synchronized(lock) {

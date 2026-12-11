@@ -67,7 +67,7 @@ object Tactics {
     fun backupActive(distance: Float, combo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
         var on = false
-        val noAdvantage = now - lastCloseRodHit > 1400L && combo < 2
+        val noAdvantage = advantageScore < 2
         if (hasRod && noAdvantage && !underAttack(distance)) {
             if (now < backupUntil) {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
@@ -395,6 +395,38 @@ object Tactics {
         if (was != inMelee) DebugLog.event("zone -> ${if (inMelee) "MELEE" else "range"} at ${"%.2f".format(distance)}")
     }
 
+    /**
+     * One number for who is ahead right now, used to decide between going in (sword) and holding back (rod, strafe,
+     * back off). Positive = we have the advantage. Pieces:
+     *  +2 / +1  a rod hit from close range landed recently (fresh / still counts)
+     *  +1       they are still staggered from a hit (hurt flash running)
+     *  +1 / -1  we lead / trail by 2+ hearts
+     *  +1 / -1  we are comboing them / they are comboing us
+     *  -1       our rod just missed
+     *  -1       they hold a rod and are within range to cast it at us while we have nothing going
+     */
+    @Volatile var advantageScore = 0
+    fun advantage(combo: Int, opponentCombo: Int): Int {
+        val now = System.currentTimeMillis()
+        val me = DuckDueller.mc.thePlayer
+        val opp = DuckDueller.bot?.opponent()
+        var s = 0
+        val sinceHit = now - lastCloseRodHit
+        if (lastCloseRodHit > 0) {
+            if (sinceHit < 700) s += 2 else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) s += 1
+        }
+        if (opp != null && opp.hurtTime > 0) s += 1
+        if (me != null && opp != null) {
+            val lead = (me.health + me.absorptionAmount) - (opp.health + opp.absorptionAmount)
+            if (lead >= 4f) s += 1 else if (lead <= -4f) s -= 1
+        }
+        if (combo >= 1) s += 1
+        if (opponentCombo >= 1) s -= 1
+        if (missRecently()) s -= 1
+        advantageScore = s
+        return s
+    }
+
     private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
         fun off(why: String): Boolean {
@@ -402,6 +434,7 @@ object Tactics {
             gateWhy = why
             return false
         }
+        val adv = advantage(combo, opponentCombo) // every tick, also while in melee, other code reads it
         if (!hasRod) return off("no rod in hotbar")
         if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
@@ -411,7 +444,7 @@ object Tactics {
         if (inMelee) return off("melee range, swinging")
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
-        if (now - lastCloseRodHit < minOf(Adaptive.gateReleaseMs(), 1400L)) return off("has rod advantage")
+        if (adv >= 2) return off("has advantage ($adv)")
         if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
         if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")
