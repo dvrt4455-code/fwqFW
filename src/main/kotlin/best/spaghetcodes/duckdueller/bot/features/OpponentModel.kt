@@ -19,6 +19,8 @@ object OpponentModel {
     private var radial = 0.0
     private var speed = 0.0
     private val seenHooks = HashSet<Int>()
+    private var lastSwordSwing = 0L
+    private var oppHoldsSword = false
     private var lastLatSign = 0
     // how many ticks the current sideways run has lasted, and how long their runs usually last (a strafer who holds A
     // for 8 ticks and then flips is predictable: keep leading while the run is young, stop leading when it is old)
@@ -68,6 +70,8 @@ object OpponentModel {
         radial = 0.0
         speed = 0.0
         seenHooks.clear()
+        lastSwordSwing = 0L
+        oppHoldsSword = false
         lastLatSign = 0
         latRun = 0
         avgHold = 10.0
@@ -103,6 +107,16 @@ object OpponentModel {
     }
 
     /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */
+    /**
+     * They are fighting with a sword right now: swinging it, or sprinting at us with it out and about to arrive.
+     * Rodding then only gives them a free hit, the answer is to fight.
+     */
+    fun engaging(distance: Float): Boolean {
+        if (!oppHoldsSword || distance >= 6.0f) return false
+        val now = System.currentTimeMillis()
+        return now - lastSwordSwing < 700 || (distRate < -0.25 && distance < 5.0f)
+    }
+
     fun lastRodTaken(): Long = rodsTakenAt.lastOrNull() ?: 0L
 
     fun hookJustHit(): Boolean = System.currentTimeMillis() - lastHookNear < 450
@@ -198,6 +212,8 @@ object OpponentModel {
 
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         rodOut = held.contains("rod")
+        oppHoldsSword = held.contains("sword")
+        if (oppHoldsSword && opp.isSwingInProgress) lastSwordSwing = now
         blocking = opp.isBlocking
         LossReview.observe(held.contains("bow") && opp.isEating, blocking, fleeing)
 

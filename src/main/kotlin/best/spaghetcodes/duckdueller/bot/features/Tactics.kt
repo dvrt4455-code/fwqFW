@@ -106,7 +106,8 @@ object Tactics {
 
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
     fun underAttack(distance: Float): Boolean =
-        (beingComboed && distance < 4.6f) || (System.currentTimeMillis() - lastHitTaken < 1500L && distance < 5.6f)
+        (beingComboed && distance < 4.6f) || (System.currentTimeMillis() - lastHitTaken < 1500L && distance < 5.6f) ||
+        OpponentModel.engaging(distance)
 
     /** when they last hit us (sword or rod): a hit from this close means they are in range, so fight instead of rodding */
     @Volatile var lastHitTaken = 0L
@@ -384,7 +385,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < 8f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < 8f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || OpponentModel.engaging(distance) || inMelee
         var on = raw
         if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
@@ -489,6 +490,7 @@ object Tactics {
         if (combo >= 2 && distance < 6f) return off("in a combo")
         // they are on top of us comboing, hit back instead of backing off
         if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")
+        if (OpponentModel.engaging(distance)) return off("they are fighting")
         // too far away to be worth it, just run in
         if (distance > 16f) return off("too far (${distance.toInt()})")
         if (gateSince == 0L) gateSince = now
