@@ -94,6 +94,11 @@ object Mouse {
     private var lastTremorYaw = 0f
     private var lastTremorPitch = 0f
 
+    // bow: when the arrow is due to be released (ms), 0 when not drawing. humanization fades out as this gets close,
+    // so the hand is steady and dead on target at the moment of release
+    @Volatile private var bowReleaseAtMs = 0L
+    private val bowSteadyWindowMs = 350f
+
     /**
      * Angular distance in degrees between where we're looking and where the aim wants to be.
      */
@@ -124,6 +129,65 @@ object Mouse {
         }
     }
 
+    /**
+     * Draw and release the bow. Holds for [minHoldMs], then keeps holding (up to [maxExtraMs] more) until the aim is
+     * within [projectileTolerance] of the target, so the arrow only leaves on a settled, accurate aim. Holding a fully
+     * drawn bow longer costs nothing. [onRelease] runs right after the arrow is released.
+     */
+    fun bowShot(minHoldMs: Int, maxExtraMs: Int = 250, onRelease: () -> Unit) {
+        if (DuckDueller.bot?.toggled() != true || rClickDown) return
+        rClickDown()
+        val start = System.currentTimeMillis()
+        bowReleaseAtMs = start + minHoldMs
+        TimeUtils.setTimeout(fun () {
+            waitForBowAim(start + minHoldMs + maxExtraMs, onRelease)
+        }, minHoldMs)
+    }
+
+    private fun waitForBowAim(deadline: Long, onRelease: () -> Unit) {
+        if (aimError() <= projectileTolerance() || System.currentTimeMillis() >= deadline) {
+            rClickUp()
+            bowReleaseAtMs = 0L
+            onRelease()
+        } else {
+            TimeUtils.setTimeout(fun () { waitForBowAim(deadline, onRelease) }, 10)
+        }
+    }
+
+    /**
+     * How close (degrees) the aim must be before an arrow is released: half the opponent's angular half-width,
+     * so the shot lands well inside the hitbox. Tighter the further away they are.
+     */
+    fun projectileTolerance(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 1f
+        val o = DuckDueller.bot?.opponent() ?: return 1f
+        val d = EntityUtils.getDistanceNoY(p, o).coerceAtLeast(1f)
+        val halfWidthDeg = Math.toDegrees(atan2(0.3, d.toDouble())).toFloat()
+        return (halfWidthDeg * 0.5f).coerceIn(0.2f, 1.5f)
+    }
+
+    /**
+     * Cast tolerance for the rod: the hook is more forgiving than an arrow, but still has to land on the body.
+     */
+    fun rodTolerance(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 2f
+        val o = DuckDueller.bot?.opponent() ?: return 2f
+        val d = EntityUtils.getDistanceNoY(p, o).coerceAtLeast(1f)
+        val halfWidthDeg = Math.toDegrees(atan2(0.35, d.toDouble())).toFloat()
+        return (halfWidthDeg * 0.7f).coerceIn(0.5f, 2.5f)
+    }
+
+    /**
+     * 1 while drawing the bow normally, falling to 0.05 over the last [bowSteadyWindowMs] before release.
+     * 1 when not using the bow.
+     */
+    private fun bowSteadiness(): Float {
+        val release = bowReleaseAtMs
+        if (release == 0L) return 1f
+        val left = (release - System.currentTimeMillis()).toFloat()
+        return (left / bowSteadyWindowMs).coerceIn(0.05f, 1f)
+    }
+
     fun startLeftAC() {
         if (DuckDueller.bot?.toggled() == true) {
             leftAC = true
@@ -145,6 +209,7 @@ object Mouse {
 
     fun setUsingProjectile(proj: Boolean) {
         _usingProjectile = proj
+        if (!proj) bowReleaseAtMs = 0L
     }
 
     fun isUsingProjectile(): Boolean {
@@ -250,13 +315,20 @@ object Mouse {
 
                 // slow, low-amplitude drift in the aim point so tracking wanders around the target
                 // instead of locking on perfectly. kept tiny while aiming a projectile.
-                val driftScale = if (rodAiming || _usingProjectile) 0.3f else 1.0f
+                // bow / rod: small wander while lining up, fading to almost nothing as the bow is about to release
+                val precisionScale = when {
+                    rodAiming -> 0.3f
+                    _usingProjectile -> 0.3f * bowSteadiness()
+                    else -> 1.0f
+                }
+                val driftScale = precisionScale
                 val t = System.currentTimeMillis() / 1000.0
                 val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8).toFloat() * driftScale
                 val driftPitch = (cos(t * 1.3 + aimPhase) * 0.5).toFloat() * driftScale
 
-                targetYaw = rotations[0] + noiseYaw + driftYaw
-                targetPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
+                val noiseScale = if (rodAiming || _usingProjectile) precisionScale else 1.0f
+                targetYaw = rotations[0] + noiseYaw * noiseScale + driftYaw
+                targetPitch = (rotations[1] + noisePitch * noiseScale + driftPitch).coerceIn(-90f, 90f)
 
                 val factor = when (EntityUtils.getDistanceNoY(player, opponent)) {
                     in 0f..10f -> 1.0f
@@ -297,8 +369,16 @@ object Mouse {
         if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
 
         val humanize = DuckDueller.config?.humanizedAim != false
-        // rod, bow and splash potions need a clean aim, so no overshoot and less tremor there
-        val precise = rodAiming || _usingProjectile || _usingPotion
+        val bow = _usingProjectile && !rodAiming && !_usingPotion
+        val steady = if (bow) bowSteadiness() else 1f
+        // overshoot: full on melee flicks, small on the bow while drawing (gone before release), never on rod/pots
+        val allowOvershoot = !rodAiming && !_usingPotion && (!bow || steady > 0.6f)
+        val tremorScale = when {
+            rodAiming -> 0.25
+            bow -> 0.4 * steady
+            _usingPotion -> 0.4
+            else -> 1.0
+        }
 
         if (humanize) {
             updateMultipliers(now, dt)
@@ -309,8 +389,13 @@ object Mouse {
         var errYaw = MathHelper.wrapAngleTo180_float(targetYaw - player.rotationYaw)
         var errPitch = targetPitch - player.rotationPitch
 
-        if (humanize && !precise) {
-            updateOvershoot(now, dt, errYaw, errPitch)
+        if (humanize && (allowOvershoot || (bow && flickActive))) {
+            if (bow) {
+                updateOvershoot(now, dt, errYaw, errPitch, 0.5, 1.5f, 0.6f)
+                if (!allowOvershoot) overshootReached = true // release is close: settle back now
+            } else {
+                updateOvershoot(now, dt, errYaw, errPitch, overshootChance, maxOvershootYaw, maxOvershootPitch)
+            }
             errYaw += overshootYaw
             errPitch += overshootPitch
             if (flickActive && !overshootReached && sqrt(errYaw * errYaw + errPitch * errPitch) < 0.5f) {
@@ -339,7 +424,7 @@ object Mouse {
         if (humanize) {
             // tremor is a position, so apply only how much it changed since last frame (frame-rate independent)
             val t = now / 1_000_000_000.0
-            val scale = if (precise) 0.4 else 1.0
+            val scale = tremorScale
             val ty = ((sin(t * 2 * PI * tremorFreqA + tremorPhaseA) * 0.6 +
                     sin(t * 2 * PI * tremorFreqB + tremorPhaseB) * 0.4) * tremorAmp * scale).toFloat()
             val tp = ((cos(t * 2 * PI * tremorFreqB * 0.93 + tremorPhaseA) * 0.6 +
@@ -377,17 +462,20 @@ object Mouse {
      * far the flick is. Once that point is reached (or after 800ms), the overshoot decays back to zero, which reads as
      * a small correction back onto the target.
      */
-    private fun updateOvershoot(now: Long, dt: Float, errYaw: Float, errPitch: Float) {
+    private fun updateOvershoot(
+        now: Long, dt: Float, errYaw: Float, errPitch: Float,
+        chance: Double, capYaw: Float, capPitch: Float
+    ) {
         val errMag = sqrt(errYaw * errYaw + errPitch * errPitch)
 
         if (!flickActive && errMag > flickStartDeg) {
             flickActive = true
             flickStartNs = now
             overshootReached = false
-            if (RandomUtils.randomDoubleInRange(0.0, 1.0) < overshootChance) {
+            if (RandomUtils.randomDoubleInRange(0.0, 1.0) < chance) {
                 val f = RandomUtils.randomDoubleInRange(0.04, 0.12).toFloat()
-                overshootYaw = (errYaw * f).coerceIn(-maxOvershootYaw, maxOvershootYaw)
-                overshootPitch = (errPitch * f * 0.6f).coerceIn(-maxOvershootPitch, maxOvershootPitch)
+                overshootYaw = (errYaw * f).coerceIn(-capYaw, capYaw)
+                overshootPitch = (errPitch * f * 0.6f).coerceIn(-capPitch, capPitch)
             } else {
                 overshootYaw = 0f
                 overshootPitch = 0f
@@ -397,7 +485,8 @@ object Mouse {
         if (flickActive) {
             if (now - flickStartNs > 800_000_000L) overshootReached = true
             if (overshootReached) {
-                val decay = exp(-dt * 7f)
+                // settle back faster on the bow so it's done before release
+                val decay = exp(-dt * if (_usingProjectile) 14f else 7f)
                 overshootYaw *= decay
                 overshootPitch *= decay
                 if (abs(overshootYaw) < 0.05f && abs(overshootPitch) < 0.05f && errMag < 2f) {

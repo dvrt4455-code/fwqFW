@@ -19,17 +19,19 @@ interface Bow {
                     in 7f..15f -> RandomUtils.randomIntInRange(1000, 1200)
                     else -> RandomUtils.randomIntInRange(1300, 1500)
                 }
-                Mouse.rClick(r)
-                TimeUtils.setTimeout(fun () {
-                    Mouse.setUsingProjectile(false)
-                    Inventory.setInvItem("sword")
+                // holds at least r, then releases only once the aim has settled on target (up to 250ms extra)
+                Mouse.bowShot(r) {
                     TimeUtils.setTimeout(fun () {
-                        if (StateManager.state == StateManager.States.PLAYING) {
-                            Mouse.startLeftAC()
-                            cb()
-                        }
-                    }, RandomUtils.randomIntInRange(100, 200))
-                }, r + RandomUtils.randomIntInRange(100, 150))
+                        Mouse.setUsingProjectile(false)
+                        Inventory.setInvItem("sword")
+                        TimeUtils.setTimeout(fun () {
+                            if (StateManager.state == StateManager.States.PLAYING) {
+                                Mouse.startLeftAC()
+                                cb()
+                            }
+                        }, RandomUtils.randomIntInRange(100, 200))
+                    }, RandomUtils.randomIntInRange(100, 150))
+                }
             }, RandomUtils.randomIntInRange(100, 200))
         }, RandomUtils.randomIntInRange(50, 100))
     }
