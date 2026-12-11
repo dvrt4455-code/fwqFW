@@ -150,7 +150,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Movement.startSprinting()
                 Movement.stopBackward()
                 if (!tapping) Movement.startForward()
-                if (mc.thePlayer.onGround && distance > 4.3f) Movement.singleJump(RandomUtils.randomIntInRange(90, 130))
+                // time the jump so we are falling as we get there: a critical hit, and the fastest way in
+                if (Tactics.critJumpNow(mc.thePlayer, distance)) Movement.singleJump(RandomUtils.randomIntInRange(90, 130))
                 if (distance <= Tactics.SWING_RANGE) Mouse.startLeftAC()
                 return
             }

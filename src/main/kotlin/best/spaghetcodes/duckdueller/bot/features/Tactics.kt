@@ -466,7 +466,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < 8f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
         var on = raw
         if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
@@ -521,29 +521,80 @@ object Tactics {
      *  -1       they hold a rod and are within range to cast it at us while we have nothing going
      */
     @Volatile var advantageScore = 0
+    @Volatile var advantageWhy = ""
+
+    /**
+     * Who has the upper hand right now, from the things that actually decide a 1.8.9 exchange (health is only a
+     * small part of it). Positive = us. Pieces:
+     *  +2 / +1  our rod hit landed from close range (fresh / still counts); -2 if they rodded us after it
+     *  +1 / -1  they / we are in the knockback of a hit right now (hurt flash): whoever got hit has lost their sprint
+     *           and is being pushed away, the other one gets to swing next
+     *  +1 / -1  we are sprinting and they aren't / the other way round: a sprint hit deals the big knockback
+     *  +1 / -1  we / they are moving into the other one faster: more momentum wins the first hit
+     *  +1       they aren't holding a sword (bow, rod, food out): they can't hit back straight away
+     *  -1       they are blocking with the sword (our hits do half damage)
+     *  +1 / -1  we are comboing them / they are comboing us
+     *  -1       our rod just missed
+     *  +1 / -1  we lead / trail by 3+ hearts
+     */
     fun advantage(combo: Int, opponentCombo: Int): Int {
         val now = System.currentTimeMillis()
         val me = DuckDueller.mc.thePlayer
         val opp = DuckDueller.bot?.opponent()
         var s = 0
+        val why = StringBuilder()
+        fun add(v: Int, w: String) {
+            s += v
+            why.append(if (v > 0) "+$v " else "$v ").append(w).append(", ")
+        }
         val sinceHit = now - lastCloseRodHit
-        // if they rodded us after our hit, whatever that hit gave us is gone, and they have the better of it now
         val takenAt = OpponentModel.lastRodTaken()
         val rodded = takenAt > lastCloseRodHit && now - takenAt < 1800
-        if (rodded) s -= 2
+        if (rodded) add(-2, "they rodded us")
         else if (lastCloseRodHit > 0) {
-            if (sinceHit < 700) s += 2 else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) s += 1
+            if (sinceHit < 700) add(2, "rod hit") else if (sinceHit < minOf(Adaptive.gateReleaseMs(), 1400L)) add(1, "rod hit a moment ago")
         }
-        if (opp != null && opp.hurtTime > 0) s += 1
         if (me != null && opp != null) {
+            if (opp.hurtTime > 0) add(1, "they're in knockback")
+            if (me.hurtTime > 0) add(-1, "we're in knockback")
+            if (me.isSprinting && !opp.isSprinting) add(1, "our sprint, not theirs")
+            else if (opp.isSprinting && !me.isSprinting) add(-1, "their sprint, not ours")
+            val dx = opp.posX - me.posX
+            val dz = opp.posZ - me.posZ
+            val d = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1)
+            val myToward = ((me.posX - me.prevPosX) * dx + (me.posZ - me.prevPosZ) * dz) / d
+            val theirToward = -((opp.posX - opp.prevPosX) * dx + (opp.posZ - opp.prevPosZ) * dz) / d
+            if (myToward - theirToward > 0.1) add(1, "more momentum") else if (theirToward - myToward > 0.1) add(-1, "they have momentum")
+            val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (!held.contains("sword") && d < 8.0) add(1, "no sword in their hand")
+            if (OpponentModel.blocking) add(-1, "they're blocking")
             val lead = (me.health + me.absorptionAmount) - (opp.health + opp.absorptionAmount)
-            if (lead >= 4f) s += 1 else if (lead <= -4f) s -= 1
+            if (lead >= 6f) add(1, "health lead") else if (lead <= -6f) add(-1, "behind on health")
         }
-        if (combo >= 1) s += 1
-        if (opponentCombo >= 1) s -= 1
-        if (missRecently()) s -= 1
+        if (combo >= 1) add(1, "our combo")
+        if (opponentCombo >= 1) add(-1, "their combo")
+        if (missRecently()) add(-1, "rod missed")
         advantageScore = s
+        advantageWhy = why.toString().trimEnd(',', ' ')
         return s
+    }
+
+    /** advantage needed to go in with the sword instead of rodding: learned per opponent (cautious needs more) */
+    fun advantageNeeded(): Int = when (Adaptive.aggression()) { 0 -> 4; 2 -> 2; else -> 3 }
+
+    /** a sword combo is running: we hit them recently and keep hitting */
+    fun inCombo(combo: Int): Boolean = combo >= 2 && System.currentTimeMillis() - lastSwordHit < 800
+
+    /**
+     * Jump so that the bot is falling as it reaches them: a hit while falling is a critical hit (150% damage), and
+     * sprint jumping is also the fastest way in, which wins the first hit. A jump takes about 12 ticks and falls
+     * for the second half of it, so it goes when they are about 8 ticks of closing speed outside reach.
+     */
+    fun critJumpNow(me: EntityPlayer, distance: Float): Boolean {
+        if (!me.onGround || System.currentTimeMillis() < forceJumpUntil) return false
+        val closing = OpponentModel.closingRate().coerceIn(0.2, 0.7)
+        val trigger = (3.0 + closing * 8.0).toFloat().coerceIn(3.6f, 6.5f)
+        return abs(distance - trigger) <= 0.35f
     }
 
     private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
@@ -562,24 +613,24 @@ object Tactics {
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
         updateMelee(distance)
         if (inMelee) return off("melee range, swinging")
-        if (now < fightUntil && distance < 8f) return off("rod keeps missing, fighting")
+        // the rod keeps missing: fight while they are close, but keep rodding as soon as they are out of reach
+        if (now < fightUntil && distance < MELEE_EXIT) return off("rod keeps missing, fighting")
         // got a close rod hit (or are trading sword hits): time to go in. this only lasts a moment (how long is
         // learned), if they get away from the combo the gate comes back and the bot rods again
         // an advantage is used, not held on to: after a stretch of sword-only play with no combo going, rod again
         val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
-        if (adv >= 2 && !swordOnlyTooLong) return off("has advantage ($adv)")
-        if (punishWindow(distance)) return off("punish: $punishWhy")
-        if (combo >= 2 && distance < 6f) return off("in a combo")
-        // they are on top of us comboing, hit back instead of backing off
-        if (opponentCombo >= 2 && distance < 5.5f) return off("they are comboing")
-        // too far away to be worth it, just run in
-        if (distance > 16f) return off("too far (${distance.toInt()})")
+        // a rod hit from close range landed: go in now, while they are knocked back with their sprint gone
+        if (lastCloseRodHit > 0 && now - lastCloseRodHit < 900 && distance < 7f) return off("rod hit landed, going in")
+        // a sword combo is running: keep it going, the rod would only break it
+        if (inCombo(combo) && distance < 6f) return off("in a combo")
+        // clearly ahead on tempo (knockback, sprint, momentum...) and they are nearly in reach: take the first hit
+        if (adv >= advantageNeeded() && !swordOnlyTooLong && distance < 5.5f) return off("advantage ($adv: $advantageWhy)")
+        if (distance < 5.5f && punishWindow(distance)) return off("punish: $punishWhy")
+        // they are comboing us right on top of us: hit back. once we are knocked out of reach, the rod is the combo breaker
+        if (opponentCombo >= 2 && distance < MELEE_EXIT) return off("they are comboing")
+        // beyond what a hook can reach, just run in
+        if (distance > 18f) return off("too far (${distance.toInt()})")
         if (gateSince == 0L) gateSince = now
-        if (now - gateSince > 20000) {
-            // the rod isn't landing, fight normally for a bit
-            gateGiveUpUntil = now + 3000
-            return off("rod not landing")
-        }
         gateWhy = "rodding"
         return true
     }
@@ -591,8 +642,9 @@ object Tactics {
      */
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
-        if (advantageScore >= 2) return true
-        if (punishWindow(distance)) {
+        if (lastCloseRodHit > 0 && System.currentTimeMillis() - lastCloseRodHit < 900) return true
+        if (advantageScore >= advantageNeeded() && distance < 5.5f) return true
+        if (distance < 5.5f && punishWindow(distance)) {
             Adaptive.startPunish(punishWhy) // scored over the next 2.5 s, so it learns which openings pay off
             return true
         }
@@ -629,7 +681,6 @@ object Tactics {
         // how readily it goes in is learned per opponent: cautious only takes the safe openings, aggressive also
         // takes smaller health leads and plain trades when they come in without a rod advantage
         val aggro = Adaptive.aggression()
-        val leadNeeded = when (aggro) { 0 -> 8f; 2 -> 3f; else -> 5f }
         val finishHp = when (aggro) { 0 -> 4f; 2 -> 8f; else -> 6f }
         val awayRange = if (aggro == 2) 7f else 6f
         val reasons = ArrayList<String>()
@@ -639,7 +690,6 @@ object Tactics {
         if (!OpponentModel.blocking) {
             if (turnedAway && distance < awayRange) reasons.add("turned away")
             if (theirHp <= finishHp && myHp > theirHp + 2f && distance < 7f) reasons.add("finish them")
-            if (myHp - theirHp >= leadNeeded && opponentComboNow < 1 && distance < 6f) reasons.add("health lead")
             // aggressive: a plain trade is fine as long as they aren't the one comboing and we aren't behind
             if (aggro == 2 && opponentComboNow < 1 && myHp >= theirHp - 2f && distance < 5f && !missRecently()) reasons.add("open trade")
         }

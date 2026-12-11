@@ -344,7 +344,8 @@ interface Rod {
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast()) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        // the rod goes out at any range a hook can reach (about 15 blocks), every time it's ready: rod first, always
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast(), 15f) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true
