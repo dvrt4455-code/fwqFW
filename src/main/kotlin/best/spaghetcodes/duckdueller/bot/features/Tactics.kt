@@ -1447,6 +1447,10 @@ object Tactics {
         if (now - lastHitTaken < 1500 || beingComboed) return true
         if (bigHpLead()) return true
         val me = DuckDueller.mc.thePlayer ?: return true
+        // they are close enough to hit us: always defend. rod first is about how a fight starts (the rod goes out
+        // as they come in, see closeRodReady), not about letting them hit a bot that won't swing
+        val opp = DuckDueller.bot?.opponent()
+        if (opp != null && EntityUtils.getDistanceNoY(me, opp) <= theirReach() + 0.3f) return true
         val hasRod = (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
         if (!hasRod) return true
         if (now - lastHeldBackLog > 1000) {
@@ -1454,6 +1458,19 @@ object Tactics {
             DebugLog.event("swing held back: no rod hit yet this fight")
         }
         return false
+    }
+
+    /**
+     * The rod can go out right now as they come into close range, before the sword: no hook out, no cast going, the
+     * last cast long enough ago, and they haven't just hit us (then we fight back first).
+     */
+    fun closeRodReady(me: EntityPlayer, rawDistance: Float): Boolean {
+        val now = System.currentTimeMillis()
+        if (openedWithRod || rodAdvantageLive(rawDistance)) return false
+        if (rawDistance < 2.0f || rawDistance > theirReach() + 2.0f) return false
+        if (me.fishEntity != null || Mouse.rodAiming || Mouse.isUsingProjectile() || Mouse.rClickDown) return false
+        if (now - Adaptive.lastRodCast < 450 || now - lastHitTaken < 500 || me.hurtTime > 0) return false
+        return (0..8).any { me.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("rod") == true }
     }
 
     /** we have less health than them (by a heart or more): play it even safer */

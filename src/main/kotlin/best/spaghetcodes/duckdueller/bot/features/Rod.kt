@@ -319,6 +319,21 @@ interface Rod {
 
         // the first decision every tick: they are about to be in reach and no hook lands first -> sword out right now,
         // whatever the rod was doing. the gate then sees the melee lock and hands over to the sword fight
+        // they are about to be in reach and we have no rod hit yet: the rod goes out now, from close (rod first), and
+        // the sword after. only when the rod can't go out (cooling down, hook out, just hit) does the sword come first
+        if (Tactics.swordNeededNow(player, rawDistance) && Tactics.closeRodReady(player, rawDistance)) {
+            DebugLog.event("ROD FIRST as they come in at ${"%.2f".format(rawDistance)}")
+            Tactics.fastCastUntil = System.currentTimeMillis() + 400
+            useRod()
+            if (Mouse.rodAiming) {
+                Mouse.rodPreAim = true
+                Mouse.startTracking()
+                Mouse.stopLeftAC()
+                Movement.stopForward()
+                Combat.startRandomStrafe(150, 350)
+                return true
+            }
+        }
         if (Tactics.swordNeededNow(player, rawDistance)) {
             val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (Mouse.rodAiming || Mouse.isUsingProjectile() || Mouse.rClickDown || !h.contains("sword") || System.currentTimeMillis() < Tactics.engageCastUntil) {
@@ -427,6 +442,18 @@ interface Rod {
         // they are running in at us and nothing has stopped them: rod back if a cast can still land first, otherwise
         // meet them sprinting with the sword. never stand still (or back up) while they sprint in
         if (Tactics.opponentComing() && rawDistance < 5.8f && rawDistance > Tactics.MELEE_ENTER && !Tactics.inMelee) {
+            if (Tactics.rodOrMeet(player, rawDistance) == Tactics.MEET && Tactics.closeRodReady(player, rawDistance)) {
+                DebugLog.event("ROD FIRST instead of meeting at ${"%.2f".format(rawDistance)}")
+                Tactics.fastCastUntil = System.currentTimeMillis() + 400
+                useRod()
+                if (Mouse.rodAiming) {
+                    Mouse.rodPreAim = true
+                    Mouse.startTracking()
+                    Movement.stopForward()
+                    Combat.startRandomStrafe(150, 350)
+                    return true
+                }
+            }
             if (Tactics.rodOrMeet(player, rawDistance) == Tactics.MEET) {
                 LossReview.meet()
                 DebugLog.event("MEET at ${"%.2f".format(rawDistance)}: ${Tactics.meetWhy}")

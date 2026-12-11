@@ -185,9 +185,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 // rod is easy to land), then the sword. being hit: swing back, a little beyond our usual reach (their
                 // hits land from further on this server, so do ours)
                 val hitBack = Tactics.underAttack(distance) || System.currentTimeMillis() - Tactics.lastHitTaken < 1500
-                if (!hitBack && !Tactics.rodAdvantageLive(distance) && !Tactics.openedWithRod && Inventory.countHotbar("rod") > 0 &&
-                    distance >= 2.0f && mc.thePlayer.fishEntity == null && !Mouse.rodAiming && !Mouse.isUsingProjectile() &&
-                    System.currentTimeMillis() - best.spaghetcodes.duckdueller.bot.features.Adaptive.lastRodCast > 450) {
+                if (Tactics.closeRodReady(mc.thePlayer, distance)) {
                     Mouse.stopLeftAC()
                     DebugLog.event("close rod at ${"%.2f".format(distance)}: no rod hit yet")
                     useRod()
