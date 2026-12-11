@@ -71,7 +71,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
         if (distance < 3) {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
-                if (n.contains("sword")) {
+                // the block hit is held by Tactics.blockHitTick now, the old tap-block made the bot stop swinging
+                if (n.contains("sword") && DuckDueller.config?.blockHit != true) {
                     Mouse.rClick(RandomUtils.randomIntInRange(80, 100)) // otherwise just blockhit
                 }
             }

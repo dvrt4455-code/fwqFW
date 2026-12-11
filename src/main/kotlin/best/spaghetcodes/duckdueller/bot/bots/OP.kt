@@ -91,7 +91,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
             if (n.contains("sword")) {
                 if (distance < 2) {
-                    Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
+                    if (DuckDueller.config?.blockHit != true) Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
                 } else {
                     Combat.wTap(100)
                     tapping = true

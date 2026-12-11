@@ -113,7 +113,7 @@ object Mouse {
     }
 
     fun leftClick() {
-        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || blockKey) && !attackBlocked()) {
+        if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) && !attackBlocked()) {
             DuckDueller.mc.thePlayer.swingItem()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
@@ -181,7 +181,7 @@ object Mouse {
     private fun leftACFunc() {
         if (DuckDueller.bot?.toggled() == true && leftAC) {
             // blocking with the sword (block hitting) must not stop the swings
-            if (!DuckDueller.mc.thePlayer.isUsingItem || blockKey) {
+            if (!DuckDueller.mc.thePlayer.isUsingItem || swordHeld()) {
                 val minCPS = DuckDueller.config?.minCPS ?: 10
                 val maxCPS = DuckDueller.config?.maxCPS ?: 14
 
@@ -212,6 +212,10 @@ object Mouse {
     }
 
     fun isBlocking(): Boolean = blockKey
+
+    // a sword in hand that is being "used" is just blocking, which never stops a swing in 1.8
+    private fun swordHeld(): Boolean =
+        DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
 
     fun rClickUp() {
         if (DuckDueller.bot?.toggled() == true) {
