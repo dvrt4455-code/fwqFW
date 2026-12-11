@@ -77,6 +77,9 @@ object OpponentModel {
         incomingHook = false
     }
 
+    /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */
+    fun hookJustHit(): Boolean = System.currentTimeMillis() - lastHookNear < 450
+
     /** true once this opponent has landed a couple of rod hits on us, in this fight or earlier ones this session */
     fun isRodder(): Boolean = rodsTaken >= 2 || (rodderCount[currentName] ?: 0) >= 4
 

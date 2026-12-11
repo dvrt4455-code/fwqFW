@@ -164,7 +164,10 @@ interface Rod {
     fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
         val hasRod = Inventory.countHotbar("rod") > 0
         Tactics.beingComboed = opponentCombo >= 1
-        if (Tactics.underAttack(distance)) Tactics.lockMelee(1500)
+        // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
+        // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
+        if (Tactics.underAttack(distance) && distance < 3.8f) Tactics.lockMelee(1000)
+        if (distance >= 4.4f) Tactics.meleeLockUntil = 0L
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
@@ -202,6 +205,8 @@ interface Rod {
             if (distance <= Tactics.SWORD_RANGE || Tactics.underAttack(distance)) {
                 val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (Mouse.isUsingProjectile() || Mouse.rodAiming || h.contains("rod")) abortRod()
+                // being hit: change direction often so their aim has to keep correcting
+                if (Tactics.underAttack(distance)) Combat.startRandomStrafe(150, 380)
                 else if (h.contains("sword")) Mouse.startLeftAC()
                 return false
             }

@@ -90,7 +90,54 @@ object Tactics {
     }
 
     /** they are hitting us from close by: fight back with the sword, no rodding and no backing off */
-    fun underAttack(distance: Float): Boolean = beingComboed && distance < 5.5f
+    fun underAttack(distance: Float): Boolean = beingComboed && distance < 4.2f
+
+    // ---------- jump reset ----------
+
+    // arm 0 = take the hit as it comes, arm 1 = jump as it lands. each arm is scored by whether we got hit again
+    // within 800 ms: the bot tries both and slowly leans toward whichever works better for it
+    private val jrTried = doubleArrayOf(0.0, 0.0)
+    private val jrGood = doubleArrayOf(0.0, 0.0)
+    private var jrArm = -1
+    private var jrAt = 0L
+    private var jrPrevHurt = 0
+
+    fun jumpResetLine(): String {
+        val r0 = ((jrGood[0] + 1) * 100 / (jrTried[0] + 2)).toInt()
+        val r1 = ((jrGood[1] + 1) * 100 / (jrTried[1] + 2)).toInt()
+        return "jump reset ${r1}% vs ${r0}% without"
+    }
+
+    fun jumpResetTick(me: EntityPlayer, distance: Float) {
+        val now = System.currentTimeMillis()
+        val h = me.hurtTime
+        val newHit = h > jrPrevHurt && h >= 8
+        jrPrevHurt = h
+
+        if (jrArm >= 0) {
+            if (newHit) {
+                jrTried[jrArm] += 1.0 // hit again soon after: that arm didn't get us out
+                jrArm = -1
+            } else if (now - jrAt > 800) {
+                jrTried[jrArm] += 1.0
+                jrGood[jrArm] += 1.0
+                jrArm = -1
+            }
+        }
+        // only sword hits in melee, a rod hit from range is a different situation
+        if (!newHit || distance > 4.2f || OpponentModel.hookJustHit()) return
+
+        val r0 = (jrGood[0] + 1) / (jrTried[0] + 2)
+        val r1 = (jrGood[1] + 1) / (jrTried[1] + 2)
+        val arm = if (Math.random() < 0.25) (if (Math.random() < 0.5) 0 else 1) else if (r1 >= r0) 1 else 0
+        jrArm = arm
+        jrAt = now
+        if (arm == 1 && me.onGround && now >= forceJumpUntil) {
+            forceJumpUntil = now + 150
+            Movement.startJumping()
+            TimeUtils.setTimeout(fun () { Movement.stopJumping() }, 160)
+        }
+    }
 
     // ---------- rod hit gate ----------
 
@@ -210,6 +257,8 @@ object Tactics {
         disengageEnded = false
         beingComboed = false
         meleeLockUntil = 0L
+        jrArm = -1
+        jrPrevHurt = 0
         backupUntil = 0L
         lastBackup = 0L
         wasBackingUp = false
