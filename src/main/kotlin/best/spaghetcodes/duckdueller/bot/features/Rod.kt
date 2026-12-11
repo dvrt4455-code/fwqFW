@@ -332,8 +332,11 @@ interface Rod {
                 }
                 Movement.stopForward()
                 Movement.stopJumping()
-                // and keep making space while it flies
-                if (rawDistance < Tactics.theirReach() + 2.0f) Movement.startBackward() else Movement.stopBackward()
+                // never walk backwards into their reach: S can't sprint, so every hit they land gets full knockback and
+                // ours none. only a step back while they are still a block outside their reach and not chasing
+                val roomToBack = rawDistance > Tactics.theirReach() + 1.0f && rawDistance < Tactics.theirReach() + 2.0f &&
+                        !OpponentModel.outpacesBackpedal()
+                if (roomToBack) Movement.startBackward() else Movement.stopBackward()
                 Combat.startRandomStrafe(150, 350)
             }
             Brain.Plan.DEFEND -> {
@@ -341,12 +344,13 @@ interface Rod {
                 Mouse.rodPreAim = false
                 if (Mouse.rodAiming && now - Adaptive.lastRodCast > 300) abortRodQuiet()
                 if (!held.contains("sword")) Inventory.setInvItem("sword")
-                Movement.stopForward()
                 Movement.stopJumping()
-                // being hit right now: hold ground and strafe out of their aim (walking backwards into a combo just
-                // takes the next hit too). otherwise back away toward rod range
+                Movement.stopBackward()
+                // never backpedal here: walking backwards can't sprint, so their hits land with full knockback and
+                // ours with none (that is how weak players were beating it). instead: once they are in our reach, W and
+                // sprint into the trade so our hit carries knockback; until then hold ground, strafing out of their aim
                 val hitRecently = Tactics.underAttack(rawDistance) || now - Tactics.lastHitTaken < 600
-                if (hitRecently) Movement.stopBackward() else Movement.startBackward()
+                if (rawDistance <= Tactics.ourReach() + 0.3f) Movement.startForward() else Movement.stopForward()
                 Combat.startRandomStrafe(150, 350)
                 val swingRange = if (hitRecently) Tactics.ourReach() + 0.6f else Tactics.ourReach() + 0.2f
                 if (rawDistance <= swingRange) Mouse.startLeftAC() else Mouse.stopLeftAC()
@@ -382,7 +386,9 @@ interface Rod {
             Movement.stopBackward()
             Movement.startForward()
             Combat.startRandomStrafe(300, 800)
-        } else if (rawDistance < holdMin) {
+        } else if (rawDistance < holdMin && !OpponentModel.outpacesBackpedal() && rawDistance > Tactics.theirReach() + 0.5f) {
+            // a step back only while they aren't running at us and aren't about to be in reach (backpedalling into a
+            // sprinting player just hands them a full-knockback hit)
             Movement.stopForward()
             Movement.startBackward()
             Combat.startRandomStrafe(200, 500)
