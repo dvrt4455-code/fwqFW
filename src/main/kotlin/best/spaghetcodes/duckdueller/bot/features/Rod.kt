@@ -269,7 +269,7 @@ interface Rod {
         val range = Adaptive.rodRange()
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
-        if (Tactics.missRecently() && distance < closeIn + 3f) {
+        if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 6f)) {
             // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again
             Movement.stopForward()
             Movement.startBackward()
