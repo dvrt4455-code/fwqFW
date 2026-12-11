@@ -854,6 +854,7 @@ object Tactics {
      * Returns true while it is in control, the caller should skip its normal logic then.
      */
     @Volatile private var lastDodgeEnd = 0L
+    private var lastPressureLog = 0L
 
     fun dodgeTick(opponent: EntityPlayer, distance: Float): Boolean {
         val now = System.currentTimeMillis()
@@ -883,8 +884,17 @@ object Tactics {
         Mouse.stopLeftAC()
         Movement.startSprinting()
         Movement.stopBackward()
-        // far out, close the gap while dodging; inside rod range don't run at them, just dodge and let the rod work
-        if (distance > 15f) Movement.startForward() else Movement.stopForward()
+        // far out, close the gap while dodging; inside rod range don't run at them, just dodge and let the rod work.
+        // with a health lead, pressure them: zig-zag forward at any range. a player drawing a bow is slowed to a
+        // crawl and can't swing, so walking in on them costs nothing and takes their space away
+        val me = DuckDueller.mc.thePlayer
+        val hpLead = me != null && me.health + me.absorptionAmount >= 8f &&
+                (me.health + me.absorptionAmount) - (opponent.health + opponent.absorptionAmount) >= 4f
+        if (distance > 15f || hpLead) Movement.startForward() else Movement.stopForward()
+        if (hpLead && now - lastPressureLog > 1500) {
+            lastPressureLog = now
+            DebugLog.event("they draw the bow, we lead on health: zig-zag in at ${"%.1f".format(distance)}")
+        }
         // runs long enough to actually move out of where they aimed (a quick zig-zag stays in the same spot); the
         // turn at their release is done by ArrowDodge
         Combat.startRandomStrafe(250, 550)
