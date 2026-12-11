@@ -52,6 +52,21 @@ object Tactics {
         meleeLockUntil = maxOf(meleeLockUntil, System.currentTimeMillis() + ms)
     }
 
+    // ---------- rod on every engagement ----------
+
+    // armed once the opponent has been out of fighting range, used up by the cast as they come back in
+    @Volatile var engageArmed = true
+    // while this is in the future an engage cast is being thrown or is in flight, nothing may switch off the rod
+    @Volatile var engageCastUntil = 0L
+    @Volatile var engageSeq = -1
+
+    /**
+     * How far away the engage rod goes out. A cast takes about 2 ticks to leave (switch, aim, click on the next tick)
+     * and the hook (1.5 blocks/tick, slowing) about 3-4 more to arrive. It should land when they are just outside
+     * sword reach (3 blocks), so the faster we are closing in on each other, the earlier it has to go.
+     */
+    fun engageRodTrigger(closing: Double): Float = (3.6 + closing * 6.0).toFloat().coerceIn(4.2f, 7.0f)
+
     // ---------- backing up for space ----------
 
     private var backupUntil = 0L
@@ -68,7 +83,8 @@ object Tactics {
         val now = System.currentTimeMillis()
         var on = false
         val noAdvantage = advantageScore < 2
-        if (hasRod && noAdvantage && !underAttack(distance)) {
+        // S is slower than their sprint: backing up from someone running at us only gives them the first hit
+        if (hasRod && noAdvantage && !underAttack(distance) && !OpponentModel.outpacesBackpedal()) {
             if (now < backupUntil) {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
             } else if (inMelee && now - lastBackup > 1500) {
@@ -214,7 +230,10 @@ object Tactics {
     fun disengageActive(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
         val now = System.currentTimeMillis()
         var on = false
-        if (hasRod) {
+        // the same for disengaging: against a chaser, walking backwards can't open any space
+        if (hasRod && OpponentModel.outpacesBackpedal()) {
+            disengageUntil = 0L
+        } else if (hasRod) {
             if (now < disengageUntil) {
                 if (distance >= 5.0f) disengageUntil = 0L else on = true
             } else {
@@ -297,6 +316,9 @@ object Tactics {
     }
 
     fun reset() {
+        engageArmed = true
+        engageCastUntil = 0L
+        engageSeq = -1
         OpponentModel.reset()
         dodgeUntil = 0L
         dodging = false

@@ -106,6 +106,20 @@ object OpponentModel {
         return (distance + distRate * ticks).toFloat().coerceAtLeast(0f).coerceAtMost(distance)
     }
 
+    /** how fast they are moving toward us, blocks per tick (sprint is about 0.28, sprint jumping about 0.36) */
+    fun approachSpeed(): Double = -radial
+
+    /** how fast the distance between us is shrinking, blocks per tick (both players' movement), 0 if it isn't */
+    fun closingRate(): Double = if (samples < 4) 0.0 else (-distRate).coerceAtLeast(0.0)
+
+    /**
+     * Backing off with S only works if they aren't coming after us. Walking backwards can't sprint: it is 4.3
+     * blocks/s (0.216 per tick), and with a strafe held as well only about 0.15 per tick of that goes straight back.
+     * A sprinting player comes in at 0.28, so once they are chasing at more than that, S just hands them the first
+     * hit. The space has to come from knockback (rod, sword) instead.
+     */
+    fun outpacesBackpedal(): Boolean = samples >= 4 && -radial > 0.15
+
     /** their hook was next to us a moment ago (so a hit we just took was probably the rod) */
     /**
      * They are fighting with a sword right now: swinging it, or sprinting at us with it out and about to arrive.

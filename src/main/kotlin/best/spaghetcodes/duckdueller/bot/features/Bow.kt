@@ -14,22 +14,25 @@ interface Bow {
         TimeUtils.setTimeout(fun () {
             Inventory.setInvItem("bow")
             TimeUtils.setTimeout(fun () {
+                // a full draw (20 ticks) shoots 3 blocks/tick, half a draw only about 1.5: slower arrows drop more and
+                // fly longer, so the lead has to guess further ahead. past close range always draw fully
                 val r = when (distance) {
                     in 0f..7f -> RandomUtils.randomIntInRange(600, 750)
-                    in 7f..15f -> RandomUtils.randomIntInRange(850, 1000)
-                    else -> RandomUtils.randomIntInRange(1000, 1200)
+                    else -> RandomUtils.randomIntInRange(1030, 1110)
                 }
-                Mouse.rClick(r)
-                TimeUtils.setTimeout(fun () {
-                    Mouse.setUsingProjectile(false)
-                    Inventory.setInvItem("sword")
+                // holds at least r, then releases as soon as the aim has settled on the solved arrow aim
+                Mouse.bowShot(r) {
                     TimeUtils.setTimeout(fun () {
-                        if (StateManager.state == StateManager.States.PLAYING) {
-                            Mouse.startLeftAC()
-                            cb()
-                        }
+                        Mouse.setUsingProjectile(false)
+                        Inventory.setInvItem("sword")
+                        TimeUtils.setTimeout(fun () {
+                            if (StateManager.state == StateManager.States.PLAYING) {
+                                Mouse.startLeftAC()
+                                cb()
+                            }
+                        }, RandomUtils.randomIntInRange(40, 80))
                     }, RandomUtils.randomIntInRange(40, 80))
-                }, r + RandomUtils.randomIntInRange(40, 80))
+                }
             }, RandomUtils.randomIntInRange(40, 80))
         }, RandomUtils.randomIntInRange(10, 30))
     }

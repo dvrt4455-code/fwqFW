@@ -77,6 +77,8 @@ interface Rod {
 
                         val castAt = System.currentTimeMillis()
                         val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
+                        // engage rod: keep the rod in hand until the hook has had time to land (switching away kills it)
+                        if (seq == Tactics.engageSeq) Tactics.engageCastUntil = maxOf(Tactics.engageCastUntil, castAt + flightMs + 70)
 
                         // keep aiming until after the hook has actually been launched
                         TimeUtils.setTimeout(fun () {
@@ -152,6 +154,8 @@ interface Rod {
         // passive mode (low health) casts without the gate: there, being close is the point (a close rod hit), so only
         // being comboed stops a cast. checking the gate there aborted every cast and flickered rod/sword all match
         if (Tactics.passiveOn) return Tactics.underAttack(d)
+        // an engage rod goes out on purpose as they run in: only an actual hit on us from right there cancels it
+        if (System.currentTimeMillis() < Tactics.engageCastUntil) return Tactics.underAttack(d) && d < 3.0f
         return Tactics.gateSince == 0L || Tactics.underAttack(d) || Tactics.inMelee
     }
 
@@ -204,6 +208,8 @@ interface Rod {
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
         if (Tactics.underAttack(distance) && distance < 4.2f) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
+
+        if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
 
         // after a sword burst: back off to get spacing back, then the gate takes over and rods again
         if (Tactics.disengageActive(distance, combo, opponentCombo, hasRod)) {
@@ -272,10 +278,12 @@ interface Rod {
         val keepAway = 4.6f + OpponentModel.rangeBonus().coerceAtMost(0.6f)
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
         val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus() + OpponentModel.closeInDelta()
+        val chased = OpponentModel.outpacesBackpedal()
         if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
-            // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again
+            // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again.
+            // against a sprinting chaser S can't open space (it's slower than their sprint), so just strafe
             Movement.stopForward()
-            Movement.startBackward()
+            if (chased) Movement.stopBackward() else Movement.startBackward()
             Combat.startRandomStrafe(200, 500)
         } else if (distance > keepAway + 1.2f) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
@@ -293,7 +301,8 @@ interface Rod {
             Movement.stopForward()
             // hold just outside sword reach: casts keep going, strafing with A and D, and a step back (S) only when
             // they get closer than that. a rod hit from here leaves them in range for the sword to follow up
-            if (distance < keepAway) Movement.startBackward() else Movement.stopBackward()
+            // (not against a chaser: S is slower than their sprint, the next cast is what stops them)
+            if (distance < keepAway && !chased) Movement.startBackward() else Movement.stopBackward()
             Combat.startRandomStrafe(200, 600)
         }
 
@@ -310,6 +319,56 @@ interface Rod {
             useRod()
         }
         return true
+    }
+
+    /**
+     * Rod before every engagement. In 1.8.9 a hook hit is a 0 damage hit: it still knocks them back and kills
+     * their sprint, so whoever lands the rod as the other one runs in gets to swing first. And for about half a
+     * second after it, a sword hit still does its full damage. So every time the opponent comes back in from range,
+     * the rod goes out just before they reach sword range, timed by how fast the gap is closing. Once per approach:
+     * it re-arms when they are out at range again. Returns true while it is in control.
+     */
+    private fun engageRodTick(player: EntityPlayer, rawDistance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        if (rawDistance > 7.5f) Tactics.engageArmed = true
+
+        if (now < Tactics.engageCastUntil) {
+            // a hit on us from point blank: forget the hook, fight
+            if (Tactics.underAttack(rawDistance) && rawDistance < 3.0f) {
+                Tactics.engageCastUntil = 0L
+                return false
+            }
+            // the cast is going out / the hook is flying: hold the rod, strafe, don't run into them
+            Mouse.startTracking()
+            Mouse.stopLeftAC()
+            Movement.stopForward()
+            Movement.stopBackward()
+            Combat.startRandomStrafe(200, 450)
+            return true
+        }
+
+        if (!hasRod || !Tactics.engageArmed || combo >= 2 || opponentCombo >= 2) return false
+        if (player.fishEntity != null || Mouse.isUsingProjectile() || Mouse.rClickDown || Mouse.isUsingPotion()) return false
+        if (Tactics.underAttack(rawDistance)) return false
+
+        val closing = OpponentModel.closingRate()
+        val coming = closing > 0.06 || OpponentModel.approachSpeed() > 0.1
+        if (!coming) return false
+        val trigger = Tactics.engageRodTrigger(closing)
+
+        if (rawDistance <= trigger && rawDistance >= Tactics.MIN_CAST_RANGE + 0.8f) {
+            Tactics.engageArmed = false
+            DebugLog.event("ENGAGE rod at ${"%.2f".format(rawDistance)} closing=${"%.2f".format(closing)} trigger=${"%.2f".format(trigger)}")
+            useRod()
+            Tactics.engageSeq = Adaptive.rodSeq
+            Tactics.engageCastUntil = now + 400 // extended over the hook's flight once the click goes out
+            Mouse.startTracking()
+            Movement.stopForward()
+            Movement.stopBackward()
+            return true
+        }
+
+        return false
     }
 
     /**

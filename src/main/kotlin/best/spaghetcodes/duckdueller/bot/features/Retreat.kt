@@ -106,7 +106,8 @@ interface Retreat : Rod, Gap {
                     Tactics.setPhase(Tactics.PHASE_ROD)
                 } else {
                     Movement.stopForward()
-                    Movement.startBackward()
+                    // S is slower than their sprint: against a chaser only strafe, the next rod is what stops them
+                    if (OpponentModel.outpacesBackpedal()) Movement.stopBackward() else Movement.startBackward()
                     Combat.startRandomStrafe(250, 600)
                 }
             }
@@ -121,7 +122,7 @@ interface Retreat : Rod, Gap {
             Movement.startForward()
         } else if (distance < range - 1.0f) {
             Movement.stopForward()
-            Movement.startBackward()
+            if (OpponentModel.outpacesBackpedal()) Movement.stopBackward() else Movement.startBackward()
         } else {
             Movement.stopForward()
             Movement.stopBackward()

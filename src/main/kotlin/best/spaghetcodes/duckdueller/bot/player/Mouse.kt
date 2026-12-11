@@ -1,6 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.features.Adaptive
 import best.spaghetcodes.duckdueller.bot.features.OpponentModel
 import best.spaghetcodes.duckdueller.bot.features.Tactics
@@ -13,6 +14,7 @@ import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.util.MathHelper
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 import net.minecraftforge.fml.common.gameevent.TickEvent
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.atan2
@@ -77,6 +79,22 @@ object Mouse {
     private val accelTime = 12.0f // max acceleration as a multiple of max speed (per second)
     private val speedBoost = 2.4f // multiplier on the configured look speeds
     private val rodSpeedBoost = 4.0f // rod aiming has to be quick
+
+    // ---- bow ----
+    // when the current draw started and when the arrow is planned to leave (ms), 0 when not drawing
+    @Volatile private var bowDrawStartMs = 0L
+    @Volatile private var bowReleaseAtMs = 0L
+    // humanization fades out over this long before the release, so the hand is steady when the arrow leaves
+    private val bowSteadyWindowMs = 300f
+    // small hand tremor while drawing (only on the bow), two mixed sines in the 7-13 Hz range
+    private val tremorFreqA = RandomUtils.randomDoubleInRange(7.5, 10.5)
+    private val tremorFreqB = RandomUtils.randomDoubleInRange(10.5, 13.0)
+    private val tremorPhaseA = RandomUtils.randomDoubleInRange(0.0, 6.28)
+    private val tremorPhaseB = RandomUtils.randomDoubleInRange(0.0, 6.28)
+    private var lastTremorYaw = 0f
+    private var lastTremorPitch = 0f
+    // flight time in ticks of the most recent arrow solution, or -1
+    @Volatile var bowFlightTicks = -1.0
 
     // how fast the aim target itself is moving (degrees per second), used to lead it between game ticks
     private var targetYawRate = 0f
@@ -177,6 +195,74 @@ object Mouse {
         }
     }
 
+    /**
+     * Draw and release the bow. Holds for [minHoldMs], then keeps holding (up to [maxExtraMs] more) until the aim
+     * is within [projectileTolerance] of the solved arrow aim, so the arrow only leaves on a settled aim. A fully
+     * drawn bow loses nothing by being held a moment longer. [onRelease] runs right after the release.
+     */
+    fun bowShot(minHoldMs: Int, maxExtraMs: Int = 200, onRelease: () -> Unit) {
+        if (DuckDueller.bot?.toggled() != true) return
+        if (rClickDown) { // already holding right click: skip the shot but still finish, so the bot isn't stuck
+            TimeUtils.setTimeout(onRelease, minHoldMs)
+            return
+        }
+        rClickDown()
+        val start = System.currentTimeMillis()
+        bowDrawStartMs = start
+        bowReleaseAtMs = start + minHoldMs
+        var deadline = start + minHoldMs + maxExtraMs
+        // never hold past the projectile failsafe in onTick (1400 ms after the flag was set)
+        if (busySince > 0L) deadline = minOf(deadline, busySince + 1350)
+        deadline = maxOf(deadline, start + minHoldMs)
+        TimeUtils.setTimeout(fun () {
+            waitForBowAim(deadline, onRelease)
+        }, minHoldMs)
+    }
+
+    private fun waitForBowAim(deadline: Long, onRelease: () -> Unit) {
+        if (aimError() <= projectileTolerance() || System.currentTimeMillis() >= deadline) {
+            DebugLog.event("ARROW released aimErr=${"%.2f".format(aimError())} tol=${"%.2f".format(projectileTolerance())} flight=${"%.1f".format(bowFlightTicks)}")
+            rClickUp()
+            bowDrawStartMs = 0L
+            bowReleaseAtMs = 0L
+            onRelease()
+        } else {
+            TimeUtils.setTimeout(fun () { waitForBowAim(deadline, onRelease) }, 10)
+        }
+    }
+
+    /**
+     * How close (degrees) the aim must be before an arrow is released. Arrows hit anything whose box, grown by 0.3
+     * on every side, they pass through, so a player is a 1.2 wide target. The release waits for 40% of that half
+     * angle (the arrow has its own random spread of about 0.4 degrees on top).
+     */
+    fun projectileTolerance(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 1f
+        val o = DuckDueller.bot?.opponent() ?: return 1f
+        val d = EntityUtils.getDistanceNoY(p, o).coerceAtLeast(1f)
+        val halfDeg = Math.toDegrees(atan2(0.6, d.toDouble())).toFloat()
+        return (halfDeg * 0.4f).coerceIn(0.25f, 2.0f)
+    }
+
+    /** 1 while drawing normally, falling to 0 over the last [bowSteadyWindowMs] before the planned release */
+    private fun bowSteadiness(): Float {
+        val release = bowReleaseAtMs
+        if (release == 0L) return 1f
+        return ((release - System.currentTimeMillis()) / bowSteadyWindowMs).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Arrow speed (blocks per tick) for a draw released at [releaseMs]. 1.8.9 ItemBow: t = draw ticks / 20,
+     * f = (t^2 + 2t) / 3 capped at 1, arrow speed = 3f. Full power after 20 ticks (one second).
+     */
+    private fun arrowSpeedAt(releaseMs: Long): Double {
+        val start = bowDrawStartMs
+        if (start == 0L) return 3.0
+        val ticks = ((releaseMs - start) / 50.0 - 1.0).coerceAtLeast(0.0) // the use packet goes out on the next tick
+        val t = ticks / 20.0
+        return ((t * t + 2.0 * t) / 3.0).coerceIn(0.1, 1.0) * 3.0
+    }
+
     fun startLeftAC() {
         if (DuckDueller.bot?.toggled() == true && !attackBlocked()) {
             leftAC = true
@@ -197,6 +283,10 @@ object Mouse {
     }
 
     fun setUsingProjectile(proj: Boolean) {
+        if (!proj) {
+            bowDrawStartMs = 0L
+            bowReleaseAtMs = 0L
+        }
         _usingProjectile = proj
     }
 
@@ -312,6 +402,13 @@ object Mouse {
                 if (rodRotations != null) {
                     rotations = rodRotations
                 }
+            } else if (_usingProjectile && !_usingPotion && !_runningAway &&
+                player.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
+                // bow: aim from the real arrow physics instead of the distance guesses in getRotations
+                val bowRotations = solveBowAim(player, opponent)
+                if (bowRotations != null) {
+                    rotations = bowRotations
+                }
             }
 
             if (rotations != null) {
@@ -343,8 +440,11 @@ object Mouse {
                 val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8 + sin(t * 3.1 + aimPhase * 2) * 0.25).toFloat() * driftScale
                 val driftPitch = (cos(t * 1.3 + aimPhase) * 0.45).toFloat() * driftScale
 
-                val newYaw = rotations[0] + noiseYaw + driftYaw
-                val newPitch = (rotations[1] + noisePitch + driftPitch).coerceIn(-90f, 90f)
+                // bow: the random aim noise is still there while drawing, but fades out before the release
+                val bowing = _usingProjectile && !rodAiming && !_usingPotion
+                val noiseScale = if (bowing) bowSteadiness() else 1f
+                val newYaw = rotations[0] + noiseYaw * noiseScale + driftYaw
+                val newPitch = (rotations[1] + noisePitch * noiseScale + driftPitch).coerceIn(-90f, 90f)
 
                 // how fast is the target moving? lets the render-frame follower lead it instead of lagging behind
                 val nowNs = System.nanoTime()
@@ -442,6 +542,19 @@ object Mouse {
         if (stepYaw * errYaw > 0f && abs(stepYaw) > abs(errYaw)) stepYaw = errYaw
         if (stepPitch * errPitch > 0f && abs(stepPitch) > abs(errPitch)) stepPitch = errPitch
 
+        // bow only: a tiny hand tremor while drawing, gone by the time the arrow is released. applied as the change
+        // since last frame, so it doesn't depend on frame rate
+        val bowing = _usingProjectile && !rodAiming && !_usingPotion && bowDrawStartMs > 0L &&
+                DuckDueller.config?.humanizedBow != false
+        val tremorScale = if (bowing) 0.05 * bowSteadiness() else 0.0
+        val tsec = now / 1_000_000_000.0
+        val ty = ((sin(tsec * 2 * PI * tremorFreqA + tremorPhaseA) * 0.6 + sin(tsec * 2 * PI * tremorFreqB + tremorPhaseB) * 0.4) * tremorScale).toFloat()
+        val tp = ((cos(tsec * 2 * PI * tremorFreqB * 0.93 + tremorPhaseA) * 0.6 + sin(tsec * 2 * PI * tremorFreqA * 1.07 + tremorPhaseB) * 0.4) * tremorScale * 0.8).toFloat()
+        stepYaw += ty - lastTremorYaw
+        stepPitch += tp - lastTremorPitch
+        lastTremorYaw = ty
+        lastTremorPitch = tp
+
         // setAngles is what real mouse movement uses, it keeps the previous rotation in sync so the camera
         // interpolates correctly between ticks. units are mouse counts (0.15 degrees each)
         player.setAngles(stepYaw / 0.15f, -stepPitch / 0.15f)
@@ -508,6 +621,105 @@ object Mouse {
 
         rodFlightTicks = flight
         return buildRotations(player, yaw, pitch)
+    }
+
+    /**
+     * Arrow aim from the 1.8.9 physics. The arrow leaves from eye height - 0.1, 0.16 to the side, at the speed the
+     * draw will have at release, and each tick it moves, then keeps 99% of its speed and loses 0.05 vertical speed.
+     * Finds the flattest pitch that puts it through the middle of the target's body at the target's distance, and
+     * leads a moving target by the flight time (plus a tick for the release to reach the server).
+     */
+    private fun solveBowAim(player: EntityPlayer, target: Entity): FloatArray? {
+        val yawRad = Math.toRadians(player.rotationYaw.toDouble())
+        val releaseAt = maxOf(bowReleaseAtMs, System.currentTimeMillis())
+        val speed = arrowSpeedAt(releaseAt)
+        val ticksToRelease = ((releaseAt - System.currentTimeMillis()) / 50.0).coerceIn(0.0, 25.0)
+
+        // we move slowly while drawing (using an item), so only a little of our own motion matters
+        val mvx = (player.posX - player.prevPosX).coerceIn(-0.3, 0.3)
+        val mvz = (player.posZ - player.prevPosZ).coerceIn(-0.3, 0.3)
+        val sx = player.posX + mvx * (ticksToRelease + 1.0) - cos(yawRad) * 0.16
+        val sy = player.posY + player.eyeHeight - 0.1
+        val sz = player.posZ + mvz * (ticksToRelease + 1.0) - sin(yawRad) * 0.16
+
+        val model = OpponentModel.leadVelocity(maxOf(bowFlightTicks, 6.0) + ticksToRelease + 1.0)
+        val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
+        val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
+        val aimY = target.posY + target.height * 0.5
+
+        var flight = if (bowFlightTicks > 0.0) bowFlightTicks else 8.0
+        var yaw = 0.0
+        var pitch = 0.0
+        var solved = false
+        for (i in 0 until 4) {
+            val lead = flight + ticksToRelease + 1.0
+            val dx = (target.posX + vx * lead) - sx
+            val dz = (target.posZ + vz * lead) - sz
+            val horiz = sqrt(dx * dx + dz * dz)
+            if (horiz < 0.5) return null
+            val sol = solveArrowPitch(speed, horiz, aimY - sy) ?: break
+            pitch = sol[0]
+            flight = sol[1]
+            yaw = atan2(dz, dx) * 180.0 / Math.PI - 90.0
+            solved = true
+        }
+        if (!solved) {
+            bowFlightTicks = -1.0
+            return null
+        }
+        bowFlightTicks = flight
+        return buildRotations(player, yaw, pitch)
+    }
+
+    /** where (relative height) an arrow fired at [pitchUp] degrees above level crosses [horiz], and when (ticks) */
+    private fun arrowHeightAt(speed: Double, pitchUp: Double, horiz: Double): DoubleArray? {
+        val rad = Math.toRadians(pitchUp)
+        var hs = speed * cos(rad)
+        var vy = speed * sin(rad)
+        var h = 0.0
+        var y = 0.0
+        for (n in 0 until 120) {
+            val nh = h + hs
+            val ny = y + vy
+            if (nh >= horiz) {
+                val f = if (nh > h) (horiz - h) / (nh - h) else 0.0
+                return doubleArrayOf(y + (ny - y) * f, n + f)
+            }
+            h = nh
+            y = ny
+            hs *= 0.99
+            vy = vy * 0.99 - 0.05
+        }
+        return null
+    }
+
+    /**
+     * @return {minecraft pitch, flight ticks} for the flat (low) arc that reaches [horiz] at height [dy], or null if
+     * the arrow can't get there. Up to the max-range angle the height reached rises with the angle, so the low arc is
+     * found exactly by bisection.
+     */
+    private fun solveArrowPitch(speed: Double, horiz: Double, dy: Double): DoubleArray? {
+        var peakY = Double.NEGATIVE_INFINITY
+        var peakPitch = 0.0
+        var p = -60.0
+        while (p <= 60.0) {
+            val r = arrowHeightAt(speed, p, horiz)
+            if (r != null && r[0] > peakY) {
+                peakY = r[0]
+                peakPitch = p
+            }
+            p += 1.0
+        }
+        if (peakY < dy) return null
+        var lo = -60.0
+        var hi = peakPitch
+        for (i in 0 until 30) {
+            val mid = (lo + hi) / 2.0
+            val r = arrowHeightAt(speed, mid, horiz)
+            if (r == null || r[0] < dy) lo = mid else hi = mid
+        }
+        val r = arrowHeightAt(speed, hi, horiz) ?: return null
+        return doubleArrayOf(-hi, r[1]) // minecraft pitch: negative is up
     }
 
     private fun buildRotations(player: EntityPlayer, yaw: Double, pitch: Double): FloatArray {

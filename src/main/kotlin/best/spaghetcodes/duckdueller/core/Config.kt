@@ -148,6 +148,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val lookRand = 0.3f
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Humanized Bow",
+        description = "A slight hand tremor and aim noise while drawing the bow, faded out before the arrow is released.",
+        category = "Combat",
+    )
+    val humanizedBow = true
+
+    @Property(
         type = PropertyType.NUMBER,
         name = "Max Look Distance",
         description = "How close the opponent has to be before the bot starts tracking them",
