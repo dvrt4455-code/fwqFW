@@ -44,7 +44,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     @Property(
         type = PropertyType.SWITCH,
         name = "Randomize Opening Path",
-        description = "Take a different, randomly chosen route out of spawn each game instead of a straight line.",
+        description = "Randomly tap A or D now and then while running out of spawn, so the path isn't identical every game.",
         category = "General",
     )
     val randomOpeningPath = true

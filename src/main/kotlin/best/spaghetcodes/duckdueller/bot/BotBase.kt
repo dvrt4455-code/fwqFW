@@ -293,6 +293,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         if (toggled) {
             onTick()
             Adaptive.tick(mc.thePlayer, opponent)
+            OpeningPath.tick(mc.thePlayer, opponent)
 
             if (StateManager.state != StateManager.States.PLAYING) {
                 ticksSinceGameStart++
