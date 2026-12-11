@@ -54,11 +54,11 @@ interface Rod {
             val alreadyRod = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true
             if (!alreadyRod) Inventory.setInvItem("rod")
             // already holding the rod (fast mode keeps it in hand): no switch to wait for
-            val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(15, 30)
+            val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(10, 18)
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
                 // the aim is usually already there (pre-aimed while rodding), so this rarely waits
-                waitForRodAim(seq, System.currentTimeMillis() + 180) {
+                waitForRodAim(seq, System.currentTimeMillis() + 110) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
                         if (opponentInMelee()) {
@@ -167,7 +167,7 @@ interface Rod {
             if (opponentInMelee()) return
             val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
             if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
-        }, RandomUtils.randomIntInRange(85, 100))
+        }, RandomUtils.randomIntInRange(55, 70))
     }
 
     private fun opponentInMelee(): Boolean {
@@ -227,7 +227,19 @@ interface Rod {
         if (Tactics.underAttack(distance) && rawDistance < 3.6f) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
-        if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
+        // the first decision every tick: they are about to be in reach and no hook lands first -> sword out right now,
+        // whatever the rod was doing. the gate then sees the melee lock and hands over to the sword fight
+        if (Tactics.swordNeededNow(player, rawDistance)) {
+            val h = player.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (Mouse.rodAiming || Mouse.isUsingProjectile() || Mouse.rClickDown || !h.contains("sword") || System.currentTimeMillis() < Tactics.engageCastUntil) {
+                DebugLog.event("SWORD NOW at ${"%.2f".format(rawDistance)} (closing ${"%.2f".format(OpponentModel.closingRate())})")
+                Tactics.engageCastUntil = 0L
+                Mouse.rodPreAim = false
+                abortRod()
+            }
+            Tactics.lockMelee(400)
+            Mouse.startLeftAC()
+        } else if (engageRodTick(player, rawDistance, combo, opponentCombo, hasRod)) return true
 
         // they jumped in and are about to land on us: no surprise. stay on the ground (from below our reach is full and
         // theirs isn't), sword out and swinging as they drop into reach, so our hit lands first
@@ -405,6 +417,10 @@ interface Rod {
         // exchanges rarely go further than 6-7 blocks apart
         if (rawDistance > 6.0f && now - Tactics.lastEngageAt > 700) Tactics.engageArmed = true
 
+        if (now < Tactics.engageCastUntil && player.fishEntity == null && now - Adaptive.lastRodCast > 150 &&
+            Adaptive.lastRodCast > Tactics.lastEngageAt) {
+            Tactics.engageCastUntil = 0L // the cast went out and the hook is already gone: nothing to hold for
+        }
         if (now < Tactics.engageCastUntil) {
             // a hit on us from point blank: forget the hook, fight
             if (Tactics.underAttack(rawDistance) && rawDistance < 3.0f) {

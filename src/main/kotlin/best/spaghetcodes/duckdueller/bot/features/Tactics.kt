@@ -77,6 +77,26 @@ object Tactics {
     // while this is in the future an engage cast is being thrown or is in flight, nothing may switch off the rod
     @Volatile var engageCastUntil = 0L
     @Volatile var engageSeq = -1
+
+    /**
+     * The first check every tick: will they be in sword reach within the next ~3 ticks, and will no hook of ours land
+     * on them before that? Then the sword has to be out NOW. Waiting until they are inside 3.2 blocks means they swing
+     * first. A hook already flying that lands before they arrive is left alone (that's the rod advantage).
+     */
+    fun swordNeededNow(me: EntityPlayer, rawDistance: Float): Boolean {
+        val now = System.currentTimeMillis()
+        val closing = OpponentModel.closingRate()
+        val soon = rawDistance - closing * 3.0 <= 3.4 || rawDistance <= 3.3f
+        if (!soon) return false
+        val hook = me.fishEntity
+        if (hook != null && !Adaptive.hookConnected) {
+            val flight = if (Mouse.rodFlightTicks > 0.0) Mouse.rodFlightTicks else 3.0
+            val landsAt = Adaptive.lastRodCast + 50L + (flight * 50.0).toLong()
+            val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing).coerceAtLeast(0.0) else 99.0
+            if (landsAt > now && landsAt - now < ticksToContact * 50.0) return false // our hook gets there first
+        }
+        return true
+    }
     @Volatile var lastStaleDrop = 0L
 
     /**
@@ -709,7 +729,9 @@ object Tactics {
         // (they are comboing us, we are comboing them, no rod) take effect right away.
         val forced = !hasRod || (now < meleeLockUntil && distance < 3.8f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
         var on = raw
-        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
+        // a decision sticks only for a moment (just enough to stop flickering): slow switching is what let players
+        // walk into us while we were still "rodding"
+        if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 0 else 150)) {
             on = wasGate
             if (on && gateSince == 0L) gateSince = now
             if (!on) gateSince = 0L
