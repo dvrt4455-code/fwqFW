@@ -89,7 +89,7 @@ interface Rod {
                             val o = DuckDueller.bot?.opponent()
                             val me = mc_.thePlayer
                             if (o != null && me != null && EntityUtils.getDistanceNoY(me, o) < 6.5f) Tactics.requestBackup(700)
-                        }, (flightMs + 380).toLong())
+                        }, flightMs + 380)
 
                         // keep aiming until after the hook has actually been launched
                         TimeUtils.setTimeout(fun () {
