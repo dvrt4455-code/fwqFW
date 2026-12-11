@@ -450,8 +450,12 @@ interface Rod {
         Tactics.rodPressTick(DuckDueller.bot?.opponent() ?: return true, rawDistance)
         val pressing = Tactics.pressingForRod()
         // pressing in holds just outside their REAL reach (~4 blocks on a laggy server, not 3)
-        val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) 6.5f else if (pressing) Tactics.theirReach() + 0.6f else 5.5f
-        val holdMax = if (pressing) Tactics.theirReach() + 0.4f else 8.5f
+        // the passive distance is measured from their REAL reach: on this server they hit from 5-7 blocks as we see it,
+        // so a fixed 5.5-8.5 had the bot rodding from inside their reach and taking hits for every cast
+        val reach = Tactics.theirReach()
+        val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) maxOf(6.5f, reach + 2.4f)
+            else if (pressing) reach + 0.6f else maxOf(5.5f, reach + 1.8f)
+        val holdMax = if (pressing) reach + 0.4f else maxOf(8.5f, reach + 4.2f)
         if (rawDistance > holdMax + 1f) {
             Movement.stopBackward()
             Movement.startForward()

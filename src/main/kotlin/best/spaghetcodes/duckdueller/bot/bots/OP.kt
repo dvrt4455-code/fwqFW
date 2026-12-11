@@ -157,6 +157,18 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 Tactics.passiveContactUntil = System.currentTimeMillis() + 120 // lets the block-hit guard their swings
                 Mouse.startTracking()
                 Movement.startSprinting()
+                // rod first: no rod advantage yet, they aren't hitting us or running us down, and they are outside
+                // our sword reach (so we aren't trading): don't stand in their reach waiting, step back out to rod
+                // distance and let the rod start it
+                if (!Tactics.rodAdvantageLive(distance) && Inventory.countHotbar("rod") > 0 && !Tactics.underAttack(distance) &&
+                    !best.spaghetcodes.duckdueller.bot.features.OpponentModel.outpacesBackpedal() && distance > Tactics.ourReach()) {
+                    Movement.stopForward()
+                    Mouse.stopLeftAC()
+                    Movement.startBackward()
+                    Combat.startRandomStrafe(200, 450)
+                    return
+                }
+                Movement.stopBackward()
                 if (Tactics.inSwordExchange() || (Tactics.underAttack(distance) && distance <= Tactics.theirReach())) {
                     // being comboed in their reach: standing still is how you stay in a combo. keep sprinting into them
                     // so our hit back lands with knockback, and keep strafing out of their aim

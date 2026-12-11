@@ -123,7 +123,10 @@ object Tactics {
         // the landing point is pushed out by the time a miss needs to be answered (sword out, ~1.5 ticks of their run)
         val landAt = contactDistance() + c * (MISS_RECOVERY_MS / 50.0 + pingTicks() * 0.5)
         val d = (landAt + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
-        return d.toFloat().coerceIn(4.2f, 9.0f)
+        // never later than a couple of blocks outside their real reach: on a laggy server that reach is 5-7 blocks
+        // as we see it, and a cap of 9 made the engage rod go out when they were already hitting us
+        val floor = theirReach() + 2.0f
+        return maxOf(d.toFloat(), floor).coerceIn(4.2f, 12.0f)
     }
 
     @Volatile var lastEngageAt = 0L

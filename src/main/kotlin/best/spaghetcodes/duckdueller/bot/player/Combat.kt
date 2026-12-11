@@ -128,7 +128,17 @@ object Combat {
 
     private fun randomStrafeFunc() {
         if (!randomStrafe) return
-        if (Mouse.rodAiming || Mouse.isUsingProjectile()) return
+        if (Mouse.rodAiming) {
+            // aiming the rod: never stand still (a still target is the easiest hit there is, and 1 in 5 aiming ticks
+            // used to be spent standing). keep going the way we were, no flips mid-aim (the aim allows for our own
+            // movement, a sudden reversal would throw it off)
+            if (strafeDir == 0 || !(Movement.left() || Movement.right())) {
+                press(if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1)
+                holdUntil = maxOf(holdUntil, System.currentTimeMillis() + 250)
+            }
+            return
+        }
+        if (Mouse.isUsingProjectile()) return
 
         val now = System.currentTimeMillis()
         val p = DuckDueller.mc.thePlayer
