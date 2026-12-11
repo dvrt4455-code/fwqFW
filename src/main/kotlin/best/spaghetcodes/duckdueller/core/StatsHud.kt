@@ -1,0 +1,29 @@
+package best.spaghetcodes.duckdueller.core
+
+import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.Session
+import net.minecraftforge.client.event.RenderGameOverlayEvent
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
+
+/**
+ * Draws the win / loss counter in the top left corner of the screen
+ */
+object StatsHud {
+
+    @SubscribeEvent
+    fun onRender(ev: RenderGameOverlayEvent.Post) {
+        if (ev.type != RenderGameOverlayEvent.ElementType.ALL) return
+        if (DuckDueller.config?.showStatsHud == false) return
+        if (DuckDueller.bot?.toggled() != true && Session.wins + Session.losses == 0) return
+
+        val mc = DuckDueller.mc
+        if (mc.thePlayer == null || mc.gameSettings.showDebugInfo) return
+
+        var y = 4f
+        for (line in Session.hudLines()) {
+            mc.fontRendererObj.drawStringWithShadow(line, 4f, y, 0xFFFFFF)
+            y += 10f
+        }
+    }
+
+}

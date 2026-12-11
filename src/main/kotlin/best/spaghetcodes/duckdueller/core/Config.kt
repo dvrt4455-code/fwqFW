@@ -25,6 +25,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val currentBot = 0
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Show Stats Counter",
+        description = "Show the bot's wins and losses (this session and all time) in the top left of the screen.",
+        category = "General",
+    )
+    var showStatsHud = true
+
+    @Property(
         type = PropertyType.TEXT,
         name = "API Key",
         description = "This account's API key, can also be set using \"/api new\".",

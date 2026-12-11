@@ -196,12 +196,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
                                     val p = ChatUtils.removeFormatting(packet.message.unformattedText).split("won")[0].trim()
                                     if (unformatted.contains(mc.thePlayer.displayNameString.lowercase())) {
-                                        Session.wins++
+                                        Session.recordWin()
                                         winner = mc.thePlayer.displayNameString
                                         loser = lastOpponentName
                                         iWon = true
                                     } else {
-                                        Session.losses++
+                                        Session.recordLoss()
                                         ChatUtils.info("Adding $p to the list of players to dodge...")
                                         playersLost.add(p)
                                         winner = p
