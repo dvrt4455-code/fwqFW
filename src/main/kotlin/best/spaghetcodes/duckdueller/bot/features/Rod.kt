@@ -94,6 +94,11 @@ interface Rod {
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)
                         Adaptive.rodCastStarted()
+                        run {
+                            val me0 = mc_.thePlayer
+                            val o0 = DuckDueller.bot?.opponent()
+                            if (me0 != null && o0 != null) Tactics.noteCastGeometry(me0, o0)
+                        }
                         LossReview.cast()
                         DebugLog.event("CAST #$seq sent aimErr=${"%.1f".format(Mouse.aimError())} flight=${"%.1f".format(Mouse.rodFlightTicks)} ${OpponentModel.runInfo()}")
                         Mouse.useItemOnce()
@@ -102,7 +107,7 @@ interface Rod {
                         val flightMs = if (Mouse.rodFlightTicks > 0.0) (Mouse.rodFlightTicks * 50.0).toInt() else 300
                         Adaptive.lastCastFlightMs = flightMs.toLong()
                         // engage rod: keep the rod in hand until the hook has had time to land (switching away kills it)
-                        if (seq == Tactics.engageSeq) Tactics.engageCastUntil = maxOf(Tactics.engageCastUntil, castAt + flightMs + 70)
+                        if (seq == Tactics.engageSeq) Tactics.engageCastUntil = maxOf(Tactics.engageCastUntil, castAt + Tactics.hookHoldMs())
 
                         // keep aiming until after the hook has actually been launched
                         TimeUtils.setTimeout(fun () {
@@ -116,14 +121,17 @@ interface Rod {
                         // durability loss, and no extra 200 ms click delay), so it can go as soon as the hook is done
                         // the hook needs a few ticks to be thrown, and a use click is only sent on the next tick: don't drop it before
                         val earliest = castAt + 140
-                        val deadline = maxOf(castAt + maxOf(r + 20, flightMs + 55), earliest)
+                        // the hook has to live on the server until it has landed: see Tactics.hookHoldMs
+                        val deadline = maxOf(castAt + maxOf(r + 20, Tactics.hookHoldMs()), earliest)
 
                         // wait for the hook to connect or miss, then pull back
-                        switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE)) {
+                        switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE, 0.0, 0.0, 0.0, 0.0)) { closest ->
                             // a miss with them close: don't stand there, back off and rod again from further out
                             // (the hurt flash can arrive a little after the hook is done, so give it a moment)
                             TimeUtils.setTimeout(fun () {
                                 if (!Adaptive.hookConnected) {
+                                    // a miss we actually saw (it landed or flew past them): correct the aim from it
+                                    if (closest[4] > 0.5 && closest[0] < 50.0) Tactics.learnFromMiss(closest[1], closest[2], closest[3])
                                     Tactics.rodMissed()
                                     val o = DuckDueller.bot?.opponent()
                                     val me = mc_.thePlayer
@@ -571,7 +579,7 @@ interface Rod {
         // against a strafer: if most of the ways he could move right now dodge this throw, hold it a moment (up to
         // 150ms past the plan) for a better one: right after he turns his next few ticks are easy to call
         val odds = OpponentModel.strafeHitOdds
-        if (err < aimTolerance() && odds in 0.0..0.5 && now < deadline + 150) {
+        if (err < aimTolerance() && odds >= 0.0 && odds < Tactics.castOddsNeeded() && now < deadline + 150) {
             TimeUtils.setTimeout(fun () { waitForRodAim(seq, deadline, cast) }, 8)
         } else if (err < aimTolerance()) {
             cast()
@@ -596,31 +604,35 @@ interface Rod {
      * as the hook has landed or flown past the opponent, so the next cast can go out right away.
      * closest[0] is the closest the hook has been to the opponent so far.
      */
-    private fun switchAwayWhenDone(seq: Int, earliest: Long, deadline: Long, closest: DoubleArray, done: () -> Unit) {
+    private fun switchAwayWhenDone(seq: Int, earliest: Long, deadline: Long, closest: DoubleArray, done: (DoubleArray) -> Unit) {
         if (seq != Adaptive.rodSeq) return
         val now = System.currentTimeMillis()
         val hook = mc_.thePlayer?.fishEntity
         val hit = Adaptive.hookConnected || (hook != null && hook.caughtEntity != null)
 
         var missed = false
+        val opp = DuckDueller.bot?.opponent()
+        // where the hook is relative to their body centre, kept for the closest point (that is the miss)
+        if (hook != null && !hit && opp != null) {
+            val d = hook.getDistanceToEntity(opp).toDouble()
+            if (d < closest[0]) {
+                closest[0] = d
+                closest[1] = hook.posX - opp.posX
+                closest[2] = hook.posY - (opp.posY + opp.height * 0.5)
+                closest[3] = hook.posZ - opp.posZ
+            }
+        }
         if (hook != null && !hit && now >= earliest) {
             if (hook.isCollided) {
                 missed = true // landed on the ground or in a wall
-            } else {
-                val opp = DuckDueller.bot?.opponent()
-                if (opp != null) {
-                    val d = hook.getDistanceToEntity(opp).toDouble()
-                    if (d < closest[0]) {
-                        closest[0] = d
-                    } else if (d > closest[0] + 0.8) {
-                        missed = true // flew past them
-                    }
-                }
+            } else if (opp != null && hook.getDistanceToEntity(opp).toDouble() > closest[0] + 0.8) {
+                missed = true // flew past them
             }
         }
+        if (missed) closest[4] = 1.0
 
         if ((hit && now >= earliest) || missed || now >= deadline) {
-            done()
+            done(closest)
         } else {
             TimeUtils.setTimeout(fun () {
                 switchAwayWhenDone(seq, earliest, deadline, closest, done)

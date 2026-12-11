@@ -553,7 +553,6 @@ object Tactics {
                 Mouse.startTracking()
                 Movement.startSprinting()
                 Mouse.startLeftAC() // swing back where we stand: passive, no running in without an advantage
-                if (myHeld.contains("sword")) Mouse.leftClick()
             } else if (hasRod) {
                 lastCounter = "rod them as they chase"
                 // knocked out of reach: arm the engage rod now (it fires as soon as they come in), and don't stay
@@ -917,6 +916,8 @@ object Tactics {
         ArrowDodge.reset()
         openedWithRod = false
         apartSince = 0L
+        leadBias = 0.0; sideBias = 0.0; vertBias = 0.0; radBias = 0.0
+        missStreak = 0
         dodgeUntil = 0L
         dodging = false
         forceJumpUntil = 0L
@@ -967,14 +968,53 @@ object Tactics {
         missStreak = if (now - lastMissAt < 5000) missStreak + 1 else 1
         lastMissAt = now
         // the rod keeps missing: stop wasting time on it and fight with the sword while they are close
-        if (missStreak >= 2) {
-            fightUntil = now + 2500
-            DebugLog.event("rod missed $missStreak in a row, fighting for 2.5s")
-        }
+        // (it used to give up on the rod after 2 misses and fight with the sword for 2.5s: that is walking into hits
+        // and breaks rod first. now the aim corrects itself from each miss, and casts get pickier instead)
+        if (missStreak >= 2) DebugLog.event("rod missed $missStreak in a row: waiting for better moments")
         LossReview.rodMiss()
         DebugLog.event("rod MISSED")
         lastRodMiss = now
     }
+
+    // ---------- learning from misses ----------
+    // where each cast went relative to them, fed back into the aim: lead (ahead of / behind a strafer), side (left /
+    // right of a target that wasn't strafing), height (over / under) and length (short / long). half of each miss is
+    // corrected on the next cast, so a steady error is gone after two or three casts. per game
+    private var castUx = 0.0
+    private var castUz = 1.0
+    private var castSide = 0
+    @Volatile var leadBias = 0.0
+    @Volatile var sideBias = 0.0
+    @Volatile var vertBias = 0.0
+    @Volatile var radBias = 0.0
+
+    fun noteCastGeometry(me: EntityPlayer, opp: EntityPlayer) {
+        val dx = opp.posX - me.posX
+        val dz = opp.posZ - me.posZ
+        val d = sqrt(dx * dx + dz * dz).coerceAtLeast(0.1)
+        castUx = dx / d
+        castUz = dz / d
+        val side = (opp.posX - opp.prevPosX) * -castUz + (opp.posZ - opp.prevPosZ) * castUx
+        castSide = if (side > 0.05) 1 else if (side < -0.05) -1 else 0
+    }
+
+    /** [vx],[vy],[vz]: hook minus their body centre, where the hook got closest (or landed) */
+    fun learnFromMiss(vx: Double, vy: Double, vz: Double) {
+        val lat = vx * -castUz + vz * castUx
+        val rad = vx * castUx + vz * castUz
+        // that close it would have hit: something else went wrong (the hook was removed, lag), nothing to learn
+        if (abs(lat) < 0.5 && vy > -1.1 && vy < 1.3 && rad > -0.6) return
+        if (castSide != 0) leadBias = (leadBias - 0.5 * lat * castSide).coerceIn(-1.2, 1.2)
+        else sideBias = (sideBias - 0.5 * lat).coerceIn(-0.8, 0.8)
+        if (vy < -1.1 || vy > 1.3) vertBias = (vertBias - 0.5 * (vy - 0.1)).coerceIn(-0.8, 0.8)
+        if (rad < -0.6) radBias = (radBias - 0.4 * rad).coerceIn(-1.0, 1.0)
+        DebugLog.event("miss was ${"%.2f".format(lat)} side (${if (castSide == 0) "still" else "strafing"}), " +
+            "${"%.2f".format(vy)} high, ${"%.2f".format(rad)} long -> corrections lead=${"%.2f".format(leadBias)} " +
+            "side=${"%.2f".format(sideBias)} height=${"%.2f".format(vertBias)} length=${"%.2f".format(radBias)}")
+    }
+
+    /** after misses in a row, only throw when the strafe prediction is surer */
+    fun castOddsNeeded(): Double = if (missStreak >= 4) 0.75 else if (missStreak >= 2) 0.65 else 0.5
 
     fun missRecently(): Boolean = System.currentTimeMillis() - lastRodMiss < 1100
 
@@ -1128,7 +1168,7 @@ object Tactics {
         val cast = Adaptive.lastRodCast
         val selected = Inventory.lastSelectedRodAt
         if (cast > 0L && cast >= selected) {
-            val window = (Adaptive.lastCastFlightMs + 120L).coerceIn(250L, 1600L)
+            val window = hookHoldMs()
             if (now - cast > window) {
                 DebugLog.event("rod switch rule: hook time over, to the sword")
                 if (Mouse.rClickDown) Mouse.rClickUp()
@@ -1378,6 +1418,21 @@ object Tactics {
             openedWithRod = false
             DebugLog.event("they turned it around: back to rod first")
         }
+    }
+
+    /**
+     * How long after a cast the rod has to stay in hand. Switching items removes the hook on the server, and our
+     * switch reaches the server as late as our cast did, so the hook only lives there for as long as we wait. It
+     * needs its flight plus a server tick or two (the hook spawns on the tick after the click, the hit is checked on
+     * the hook's tick). Switching after flight + 55ms killed most hooks right as they arrived (9% rod hit rate).
+     */
+    fun hookHoldMs(): Long = (Adaptive.lastCastFlightMs + 170L).coerceIn(260L, 1700L)
+
+    /** a cast of ours may still be flying on the server: switching off the rod now would delete it */
+    fun hookProtected(): Boolean {
+        val c = Adaptive.lastRodCast
+        if (c <= 0L || c < Inventory.lastSelectedRodAt) return false
+        return System.currentTimeMillis() - c < hookHoldMs()
     }
 
     /**

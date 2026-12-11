@@ -15,6 +15,13 @@ object Inventory {
 
     fun setInvItem(item: String): Boolean {
         val _item = item.lowercase()
+        // never switch off the rod while our hook may still be flying on the server (that deletes it): whatever part
+        // of the bot asks. only a hit on us overrides it (then the sword matters more than the hook)
+        val p = DuckDueller.mc.thePlayer
+        if (p != null && !_item.contains("rod") && p.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true &&
+            best.spaghetcodes.duckdueller.bot.features.Tactics.hookProtected() && p.hurtTime == 0) {
+            return false
+        }
         // a held block key would use the next item the moment it is selected (casting the rod, drawing the bow)
         if (!_item.contains("sword")) Mouse.setBlocking(false)
         // selecting the rod with the use key still held would reel a hook that is out (that costs durability)
