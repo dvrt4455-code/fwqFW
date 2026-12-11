@@ -247,7 +247,7 @@ interface Rod {
         // they are on us: fight back for a moment. once the knockback has carried us out of reach and they are
         // chasing, the lock goes and the gate rods them straight away (the best moment to rod)
         // they are hitting us and we are still in reach: fight back. knocked out of reach: no lock, the rod answers
-        if (Tactics.underAttack(distance) && rawDistance < 3.6f) Tactics.lockMelee(1000)
+        if (Tactics.underAttack(distance) && rawDistance < Tactics.theirReach()) Tactics.lockMelee(1000)
         if (distance >= 5.0f) Tactics.meleeLockUntil = 0L
 
         // hit and back: we just landed our hit, step back out of their reach while they are knocked away, sword still
@@ -403,8 +403,9 @@ interface Rod {
         // holding just outside their reach instead of 5.5-8.5 away. never on the back foot
         Tactics.rodPressTick(DuckDueller.bot?.opponent() ?: return true, rawDistance)
         val pressing = Tactics.pressingForRod()
-        val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) 6.5f else if (pressing) 4.2f else 5.5f
-        val holdMax = if (pressing) 4.0f else 8.5f
+        // pressing in holds just outside their REAL reach (~4 blocks on a laggy server, not 3)
+        val holdMin = if (Tactics.inDisadvantage() || Tactics.backingOffAfterPress()) 6.5f else if (pressing) Tactics.theirReach() + 0.6f else 5.5f
+        val holdMax = if (pressing) Tactics.theirReach() + 0.4f else 8.5f
         if (rawDistance > holdMax + 1f) {
             Movement.stopBackward()
             Movement.startForward()
@@ -470,7 +471,7 @@ interface Rod {
         if (!hasRod || !Tactics.engageArmed || Tactics.inCombo(combo)) return false
         // being comboed only stops it while they are still in reach: once their knockback has put us out of reach and
         // they chase, this is exactly the rod that breaks the combo
-        if (Mouse.isUsingPotion() || (Tactics.underAttack(rawDistance) && rawDistance < 3.6f)) return false
+        if (Mouse.isUsingPotion() || (Tactics.underAttack(rawDistance) && rawDistance < Tactics.theirReach())) return false
         if (!Tactics.opponentComing()) return false
         val closing = OpponentModel.closingRate()
         val trigger = Tactics.engageRodTrigger(closing)

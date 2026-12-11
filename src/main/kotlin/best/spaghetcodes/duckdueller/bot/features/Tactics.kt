@@ -88,13 +88,13 @@ object Tactics {
         // their speed toward us only: the bot holding still while they come is the whole idea, and our own steps
         // must never be what makes it think a fight has started
         val closing = OpponentModel.approachSpeed().coerceAtLeast(0.0)
-        val soon = rawDistance - closing * (3.0 + pingTicks() * 0.5) <= 3.4 || rawDistance <= 3.3f
+        val soon = rawDistance - closing * (3.0 + pingTicks() * 0.5) <= theirReach() || rawDistance <= theirReach()
         if (!soon) return false
         val hook = me.fishEntity
         if (hook != null && !Adaptive.hookConnected) {
             val flight = if (Mouse.rodFlightTicks > 0.0) Mouse.rodFlightTicks else 3.0
             val landsAt = Adaptive.lastRodCast + 50L + (flight * 50.0).toLong()
-            val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing - pingTicks() * 0.5).coerceAtLeast(0.0) else 99.0
+            val ticksToContact = if (closing > 0.02) ((rawDistance - contactDistance()) / closing - pingTicks() * 0.5).coerceAtLeast(0.0) else 99.0
             // keep the hook only if it lands with time to spare: if it misses we still need about a tick and a half
             // to drop the rod and get the sword out before they are in reach
             // and only bet on it if our rod has actually been landing this fight, unless there is plenty of time
@@ -118,7 +118,7 @@ object Tactics {
         // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
         val c = closing.coerceIn(0.0, 0.9)
         // the landing point is pushed out by the time a miss needs to be answered (sword out, ~1.5 ticks of their run)
-        val landAt = 3.1 + c * (MISS_RECOVERY_MS / 50.0 + pingTicks() * 0.5)
+        val landAt = contactDistance() + c * (MISS_RECOVERY_MS / 50.0 + pingTicks() * 0.5)
         val d = (landAt + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
         return d.toFloat().coerceIn(4.2f, 9.0f)
     }
@@ -151,6 +151,17 @@ object Tactics {
         return true
     }
 
+    /**
+     * How far the opponent can really hit us from, measured the way the bot measures distance (centre to centre).
+     * Reach is 3 blocks from their eyes to the EDGE of our hitbox (0.3 out from the centre), so ~3.4 already. On a real
+     * server add lag: what we see of them is half our ping old, they see us where we were half their ping ago, and
+     * servers allow some reach leniency for that. In practice ~3.8-4 blocks, a bit more the higher our ping.
+     */
+    fun theirReach(): Float = (3.8 + 0.06 * pingTicks()).toFloat().coerceAtMost(4.3f)
+
+    /** where a hook or a step has to be done by: the edge of their real reach */
+    fun contactDistance(): Double = theirReach() - 0.2
+
     // how long it takes to answer our own rod missing: switch off the rod and have the sword ready (about 1.5 ticks)
     const val MISS_RECOVERY_MS = 75.0
 
@@ -166,7 +177,7 @@ object Tactics {
         // already coming: their real speed. not coming: they'd have to react (~4 ticks) and then sprint at us
         val coming = approach > 0.12
         val speed = if (coming) approach else 0.28
-        val ticksToContact = ((rawDistance - 3.1) / speed).coerceAtLeast(0.0) + (if (coming) 0.0 else 4.0)
+        val ticksToContact = ((rawDistance - contactDistance()) / speed).coerceAtLeast(0.0) + (if (coming) 0.0 else 4.0)
         val castTicks = (if (held.contains("rod")) 0.5 else 1.0) + 1.5 + rawDistance / 1.3 + MISS_RECOVERY_MS / 50.0
         return castTicks <= ticksToContact
     }
@@ -184,7 +195,7 @@ object Tactics {
     fun rodOrMeet(me: EntityPlayer, rawDistance: Float): Int {
         val now = System.currentTimeMillis()
         val closing = OpponentModel.closingRate().coerceAtLeast(0.08)
-        val ticksToContact = ((rawDistance - 3.1) / closing - pingTicks() * 0.5).coerceAtLeast(0.0)
+        val ticksToContact = ((rawDistance - contactDistance()) / closing - pingTicks() * 0.5).coerceAtLeast(0.0)
         val hook = me.fishEntity
         // a hook already flying at them: let it land
         if (hook != null && now - Adaptive.lastRodCast < 450) {
@@ -331,7 +342,7 @@ object Tactics {
             now - OpponentModel.lastRodTaken() < 900 -> { why = "they rodded us"; hold = 900 }
             opponentComboNow >= 2 && now - lastHitTaken < 900 -> { why = "they are comboing us"; hold = 700 }
             !me.onGround && me.hurtTime > 0 && distance < 6f -> { why = "knocked into the air"; hold = 400 }
-            !myHeld.contains("sword") && oppSword && distance < 3.6f -> { why = "wrong item in their reach"; hold = 300 }
+            !myHeld.contains("sword") && oppSword && distance < theirReach() -> { why = "wrong item in their reach"; hold = 300 }
             missRecently() && distance < 5f -> { why = "our rod missed, they're close"; hold = 500 }
         }
         if (why.isNotEmpty()) {
@@ -414,7 +425,7 @@ object Tactics {
                 engageArmed = true
                 lastEngageAt = 0L
             }
-            "rod" -> if (d <= 3.6f) {
+            "rod" -> if (d <= theirReach()) {
                 // they rodded us from right in front: they still hold the rod, hit them before they switch
                 lastCounter = "hit them while they hold the rod"
                 if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
@@ -469,14 +480,14 @@ object Tactics {
         // like a W-tap), and only hold it while they are comboing us and we can't hit back (halves their damage)
         val now = System.currentTimeMillis()
         val afterOurHit = now - lastSwordHit < 70
-        val tanking = beingComboed && me.hurtTime > 0 && distance <= 3.5f
+        val tanking = beingComboed && me.hurtTime > 0 && distance <= theirReach()
         // guarding: standing our ground without an advantage while they swing at us from in reach. a sword block
         // halves melee damage, and since the bot is standing anyway the slow walk while blocking costs little
         val opp = DuckDueller.bot?.opponent()
         val theySwing = opp != null && (opp.isSwingInProgress || OpponentModel.swungRecently(200))
         // with high ping their swing shows up too late to block in time: guard as soon as they are in reach and aimed
-        val guarding = now < passiveContactUntil && distance <= 3.6f && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && (afterOurHit || tanking || guarding)
+        val guarding = now < passiveContactUntil && distance <= theirReach() && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= theirReach() && (afterOurHit || tanking || guarding)
         Mouse.setBlocking(want)
     }
 
@@ -841,7 +852,7 @@ object Tactics {
      *  - looking away from us: they can't react to the cast
      */
     fun rodOpening(opp: EntityPlayer, distance: Float): String {
-        if (distance > 9f || distance < 3.6f) return ""
+        if (distance > 9f || distance < theirReach()) return ""
         val held = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         return when {
             opp.isEating -> if (held.contains("bow")) "drawing their bow" else if (held.contains("sword")) "blocking" else "eating"
@@ -952,7 +963,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || (now < meleeLockUntil && distance < 3.8f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < theirReach() + 0.1f) || (now < fightUntil && distance < MELEE_EXIT) || inCombo(combo) || (opponentCombo >= 2 && distance < MELEE_EXIT) || inMelee
         var on = raw
         // a decision sticks only for a moment (just enough to stop flickering): slow switching is what let players
         // walk into us while we were still "rodding"
@@ -986,7 +997,7 @@ object Tactics {
     // (the enter distance is nudged by what the loss review learned, the gap to the exit distance stays 1 block)
     // sword reach is 3 blocks: the sword zone starts just inside 3.2 and ends at 3.6, so anyone close but out of
     // reach (3.6+) gets rodded instead of the bot waiting there with the sword
-    val MELEE_ENTER: Float get() = 3.2f + LossReview.meleeEnterAdd.toFloat()
+    val MELEE_ENTER: Float get() = theirReach() - 0.1f + LossReview.meleeEnterAdd.toFloat()
     val MELEE_EXIT: Float get() = MELEE_ENTER + 0.4f
     @Volatile var inMelee = false
 
@@ -1143,7 +1154,7 @@ object Tactics {
         if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
         // (only while they are actually close: a lock left over from a moment ago must not send the bot rushing in)
-        if (now < meleeLockUntil && distance < 3.8f) return off("fighting back")
+        if (now < meleeLockUntil && distance < theirReach() + 0.1f) return off("fighting back")
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
         // (the melee zone is updated by the rod gate tick from the real distance, not the predicted one passed here)
         if (inMelee) return off("melee range, swinging")
