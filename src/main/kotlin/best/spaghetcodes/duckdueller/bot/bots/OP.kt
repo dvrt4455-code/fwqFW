@@ -51,7 +51,6 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
     override fun onGameStart() {
         Movement.startSprinting()
         Movement.startForward()
-        TimeUtils.setTimeout(Movement::startJumping, RandomUtils.randomIntInRange(400, 1200))
     }
 
     override fun onGameEnd() {
@@ -161,17 +160,8 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 Mouse.stopLeftAC()
             }
 
-            if (distance > 8.8) {
-                if (opponent() != null && opponent()!!.heldItem != null && opponent()!!.heldItem.unlocalizedName.lowercase().contains("bow")) {
-                    if (!Mouse.isRunningAway()) {
-                        Movement.stopJumping()
-                    }
-                } else {
-                    Movement.startJumping()
-                }
-            } else {
-                Movement.stopJumping()
-            }
+            // jumping kept to a minimum (obstacles, fire, the timed crit jump on a real opening)
+            if (!Mouse.isRunningAway()) Movement.stopJumping()
 
             val movePriority = arrayListOf(0, 0)
             var clear = false

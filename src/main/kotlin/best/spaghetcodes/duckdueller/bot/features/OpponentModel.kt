@@ -182,7 +182,6 @@ object OpponentModel {
         if (incoming && !wasIncoming && now - lastDodge > 700) {
             lastDodge = now
             if (Movement.left() || Movement.right()) Movement.swapLeftRight()
-            if (me.onGround) Movement.singleJump(140)
         }
         wasIncoming = incoming
     }

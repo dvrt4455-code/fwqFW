@@ -337,11 +337,7 @@ interface Rod {
             Combat.startRandomStrafe(200, 600)
         }
 
-        if (distance > 12f && !Mouse.isUsingProjectile()) {
-            Movement.startJumping()
-        } else {
-            Movement.stopJumping()
-        }
+        Movement.stopJumping() // no hopping while rodding: stay on the ground, strafing
 
         // rod all the way in: start casting from far away while walking up (hits from afar still push them back
         // and cost them their approach), but the gate only lets go after a hit from close range

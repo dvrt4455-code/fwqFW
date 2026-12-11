@@ -39,7 +39,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
     override fun onGameStart() {
         Movement.startSprinting()
         Movement.startForward()
-        TimeUtils.setTimeout(Movement::startJumping, RandomUtils.randomIntInRange(400, 1200))
     }
 
     override fun onGameEnd() {
@@ -164,25 +163,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Mouse.stopLeftAC()
             }
 
-            if (distance > 8.8) {
-                if (opponent() != null && opponent()!!.heldItem != null && opponent()!!.heldItem.unlocalizedName.lowercase().contains("bow")) {
-                    if (WorldUtils.blockInFront(mc.thePlayer, 2f, 0.5f) == Blocks.air) {
-                        if (!EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && !needJump) {
-                            Movement.stopJumping()
-                        } else {
-                            Movement.startJumping()
-                        }
-                    } else {
-                        Movement.startJumping()
-                    }
-                } else {
-                    Movement.startJumping()
-                }
-            } else {
-                if (!needJump) {
-                    Movement.stopJumping()
-                }
-            }
+            // jumping is kept to a minimum: over blocks, and the timed crit jump on a real opening. hopping around
+            // the arena gives away the low ground and the ability to strafe or reset sprint while in the air
+            if (!needJump) Movement.stopJumping()
 
             val movePriority = arrayListOf(0, 0)
             var clear = false

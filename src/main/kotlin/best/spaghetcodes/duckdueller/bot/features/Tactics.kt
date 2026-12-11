@@ -377,8 +377,7 @@ object Tactics {
         Movement.startSprinting()
         Movement.stopBackward()
         Movement.startForward()
-        Combat.startRandomStrafe(120, 320)
-        Movement.startJumping()
+        Combat.startRandomStrafe(120, 320) // quick A/D changes dodge arrows without jumping
         return true
     }
 
@@ -617,7 +616,7 @@ object Tactics {
     }
 
     /** advantage needed to go in with the sword instead of rodding: learned per opponent (cautious needs more) */
-    fun advantageNeeded(): Int = when (Adaptive.aggression()) { 0 -> 4; 2 -> 2; else -> 3 }
+    fun advantageNeeded(): Int = when (Adaptive.aggression()) { 0 -> 5; 2 -> 3; else -> 4 }
 
     /** a sword combo is running: we hit them recently and keep hitting */
     fun inCombo(combo: Int): Boolean = combo >= 2 && System.currentTimeMillis() - lastSwordHit < 800
@@ -628,7 +627,12 @@ object Tactics {
      * for the second half of it, so it goes when they are about 8 ticks of closing speed outside reach.
      */
     fun critJumpNow(me: EntityPlayer, distance: Float): Boolean {
-        if (!me.onGround || System.currentTimeMillis() < forceJumpUntil) return false
+        val now = System.currentTimeMillis()
+        if (!me.onGround || now < forceJumpUntil) return false
+        // only on a real crit opening: they are stunned by our rod hit or still in the knockback of our sword hit, so
+        // they can't punish us for being in the air
+        val opening = now - lastCloseRodHit < 900 || now - lastSwordHit < 500
+        if (!opening) return false
         val closing = OpponentModel.closingRate().coerceIn(0.2, 0.7)
         val trigger = (3.0 + closing * 8.0).toFloat().coerceIn(3.6f, 6.5f)
         return abs(distance - trigger) <= 0.35f
@@ -728,7 +732,6 @@ object Tactics {
             if (turnedAway && distance < awayRange) reasons.add("turned away")
             if (theirHp <= finishHp && myHp > theirHp + 2f && distance < 7f) reasons.add("finish them")
             // aggressive: a plain trade is fine as long as they aren't the one comboing and we aren't behind
-            if (aggro == 2 && opponentComboNow < 1 && myHp >= theirHp - 2f && distance < 5f && !missRecently()) reasons.add("open trade")
         }
         // skip reasons that keep going badly against this opponent
         punishWhy = reasons.firstOrNull { Adaptive.punishAllowed(it) } ?: ""
