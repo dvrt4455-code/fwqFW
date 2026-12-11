@@ -346,7 +346,7 @@ interface Rod {
                 Mouse.startTracking()
                 Movement.stopBackward()
                 Movement.startSprinting()
-                if (Tactics.inDisadvantage()) {
+                if (!Tactics.rodAdvantageLive(rawDistance)) {
                     // on the back foot (in the air, sprint gone): running in loses the first hit anyway. stay put,
                     // strafe away from their aim and swing the moment they step into reach (hit select)
                     Movement.stopForward()
@@ -359,37 +359,23 @@ interface Rod {
                 return true
             }
         }
-        if (Tactics.inDisadvantage() && rawDistance < 6f) {
-            // on the back foot: don't walk in. back off if they aren't chasing (S is slower than their sprint), strafe
-            // hard against their aim, and let the next cast turn it around
-            Movement.stopForward()
-            if (chased) Movement.stopBackward() else Movement.startBackward()
-            Combat.startRandomStrafe(150, 400)
-        } else if ((Tactics.missRecently() && distance < closeIn + 3f) || (Tactics.justHit() && distance < 5.0f)) {
-            // the rod just missed and there is no advantage: stop walking in, ease back and strafe, then rod again.
-            // against a sprinting chaser S can't open space (it's slower than their sprint), so just strafe
-            Movement.stopForward()
-            if (chased) Movement.stopBackward() else Movement.startBackward()
-            Combat.startRandomStrafe(200, 500)
-        } else if (distance > keepAway + 1.2f) {
-            // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
+        // passive spacing: hold 5.5-8.5 blocks and let the rod do the work. walk in only from far away, back off when
+        // they are inside 5.5 and not chasing (S is slower than their sprint, so never against a chaser), otherwise
+        // stand and strafe against their aim. no W into rod range: our own steps are what used to start fights
+        val holdMin = if (Tactics.inDisadvantage()) 6.5f else 5.5f
+        val holdMax = 8.5f
+        if (rawDistance > holdMax + 1f) {
             Movement.stopBackward()
             Movement.startForward()
-            if (distance < closeIn + 10f && !OpponentModel.fleeing) {
-                Combat.startRandomStrafe(300, 800)
-            } else {
-                Combat.stopRandomStrafe()
-            }
-        } else {
-            // close enough: no advantage, so don't keep pushing in. let go of W and move with A and D, the rod does
-            // the work (they come to us, or the next cast lands). when they are right at the edge of sword range and
-            // we have nothing going, step back as well (S with a strafe) to keep the room a rod needs
+            Combat.startRandomStrafe(300, 800)
+        } else if (rawDistance < holdMin && !chased) {
             Movement.stopForward()
-            // hold just outside sword reach: casts keep going, strafing with A and D, and a step back (S) only when
-            // they get closer than that. a rod hit from here leaves them in range for the sword to follow up
-            // (not against a chaser: S is slower than their sprint, the next cast is what stops them)
-            if (distance < keepAway && !chased) Movement.startBackward() else Movement.stopBackward()
-            Combat.startRandomStrafe(200, 600)
+            Movement.startBackward()
+            Combat.startRandomStrafe(200, 500)
+        } else {
+            Movement.stopForward()
+            Movement.stopBackward()
+            Combat.startRandomStrafe(if (Tactics.inDisadvantage()) 150 else 200, if (Tactics.inDisadvantage()) 400 else 600)
         }
 
         Movement.stopJumping() // no hopping while rodding: stay on the ground, strafing
@@ -398,7 +384,7 @@ interface Rod {
         // and cost them their approach), but the gate only lets go after a hit from close range
         val now = System.currentTimeMillis()
         // the rod goes out at any range a hook can reach (about 15 blocks), every time it's ready: rod first, always
-        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast(), 15f) && !Tactics.inMelee && !Tactics.saveRodForEngage(rawDistance) && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+        if (distance <= maxOf(closeIn + 0.5f, Adaptive.farCast(), 15f) && !Tactics.inMelee && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
             useRod()
         }
         return true

@@ -85,7 +85,9 @@ object Tactics {
      */
     fun swordNeededNow(me: EntityPlayer, rawDistance: Float): Boolean {
         val now = System.currentTimeMillis()
-        val closing = OpponentModel.closingRate()
+        // their speed toward us only: the bot holding still while they come is the whole idea, and our own steps
+        // must never be what makes it think a fight has started
+        val closing = OpponentModel.approachSpeed().coerceAtLeast(0.0)
         val soon = rawDistance - closing * 3.0 <= 3.4 || rawDistance <= 3.3f
         if (!soon) return false
         val hook = me.fishEntity
@@ -347,8 +349,7 @@ object Tactics {
                 lockMelee(600)
                 Mouse.startTracking()
                 Movement.startSprinting()
-                Movement.startForward()
-                Mouse.startLeftAC()
+                Mouse.startLeftAC() // swing back where we stand: passive, no running in without an advantage
                 if (myHeld.contains("sword")) Mouse.leftClick()
             } else if (hasRod) {
                 lastCounter = "rod them as they chase"
@@ -360,8 +361,7 @@ object Tactics {
             }
             "rod" -> if (d <= 3.6f) {
                 // they rodded us from right in front: they still hold the rod, hit them before they switch
-                lastCounter = "punish their rod"
-                counterChargeUntil = now + 700
+                lastCounter = "hit them while they hold the rod"
                 if (Mouse.rodAiming || Mouse.isUsingProjectile()) {
                     Adaptive.nextRodSeq()
                     Mouse.rodAiming = false
@@ -371,8 +371,7 @@ object Tactics {
                 if (!myHeld.contains("sword")) Inventory.setInvItem("sword")
                 lockMelee(700)
                 Mouse.startTracking()
-                Movement.startSprinting()
-                Movement.startForward()
+                Mouse.startLeftAC()
             } else if (hasRod) {
                 lastCounter = "rod back"
                 engageArmed = true
@@ -860,6 +859,18 @@ object Tactics {
     fun inCombo(combo: Int): Boolean = combo >= 2 && System.currentTimeMillis() - lastSwordHit < 800
 
     /**
+     * May the bot press in with W and fight? Only with an advantage: a rod hit it can still use, or it is the one
+     * winning the exchange right now (it hit them last, recently). Out of fighting range (6+) it may walk. Without
+     * that, contact is answered standing: strafe, and swing as they step into reach.
+     */
+    fun mayPush(distance: Float, combo: Int): Boolean {
+        val now = System.currentTimeMillis()
+        if (distance > 6f) return true
+        if (rodAdvantageLive(distance)) return true
+        return combo >= 1 && now - lastSwordHit < 700 && lastSwordHit > lastHitTaken
+    }
+
+    /**
      * Jump so that the bot is falling as it reaches them: a hit while falling is a critical hit (150% damage), and
      * sprint jumping is also the fastest way in, which wins the first hit. A jump takes about 12 ticks and falls
      * for the second half of it, so it goes when they are about 8 ticks of closing speed outside reach.
@@ -904,7 +915,6 @@ object Tactics {
         if (inCombo(combo) && distance < 6f) return off("in a combo")
         // rod first, always: no going in on anything but a rod hit. the only exception is an opening where they
         // can't fight back at all (drawing a bow / eating right in front of us), and even then only point blank
-        if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) return off("punish: $punishWhy")
         // they are comboing us right on top of us: hit back. once we are knocked out of reach, the rod is the combo breaker
         if (opponentCombo >= 2 && distance < MELEE_EXIT) return off("they are comboing")
         // beyond what a hook can reach, just run in
@@ -922,14 +932,8 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (inDisadvantage()) return false // on the back foot: no running in, reset first
-        if (rodAdvantageLive(distance)) return true
-        if (System.currentTimeMillis() < counterChargeUntil) return true // they just rodded us: punish it
-        // nothing else sends the bot in: no rod advantage, no charge (see the rod gate)
-        if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) {
-            Adaptive.startPunish(punishWhy) // scored over the next 2.5 s, so it learns which openings pay off
-            return true
-        }
-        return false
+        // passive: only a rod hit we can still use sends the bot in
+        return rodAdvantageLive(distance)
     }
 
     @Volatile var punishWhy = ""

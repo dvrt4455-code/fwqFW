@@ -142,6 +142,19 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             }
 
             // they are off balance after a rod hit: charge in, hop for speed, swing as soon as they are in reach
+            // passive: no pressing in without an advantage. contact without one is answered standing still,
+            // strafing against their aim and swinging as they step into reach
+            if (!Tactics.mayPush(distance, combo) && !Mouse.isUsingProjectile()) {
+                Mouse.startTracking()
+                Movement.stopForward()
+                Movement.stopJumping()
+                Combat.startRandomStrafe(150, 350)
+                val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
+                if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
+                if (distance <= Tactics.SWING_RANGE && held.contains("sword")) Mouse.startLeftAC() else if (distance > Tactics.SWING_RANGE) Mouse.stopLeftAC()
+                return
+            }
+
             if (Tactics.chargeNow(distance) && !Mouse.isUsingProjectile() &&
                 mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
                 Mouse.startTracking()
