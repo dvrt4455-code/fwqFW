@@ -69,6 +69,18 @@ object Inventory {
     /**
      * How many of an item are in the hotbar (name match, like setInvItem)
      */
+    /** how many of an item we carry anywhere (hotbar and main inventory): arrows don't have to be on the hotbar */
+    fun countAll(item: String): Int {
+        val _item = item.lowercase()
+        var total = 0
+        val inv = DuckDueller.mc.thePlayer?.inventory ?: return 0
+        for (i in 0 until inv.mainInventory.size) {
+            val stack = inv.mainInventory[i]
+            if (stack != null && stack.unlocalizedName.lowercase().contains(_item)) total += stack.stackSize
+        }
+        return total
+    }
+
     fun countHotbar(item: String): Int {
         val _item = item.lowercase()
         var total = 0

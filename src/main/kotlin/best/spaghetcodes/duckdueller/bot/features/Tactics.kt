@@ -145,7 +145,8 @@ object Tactics {
      */
     fun finishWithBow(opp: EntityPlayer, distance: Float): Boolean {
         val hp = opp.health + opp.absorptionAmount
-        if (hp > 6f || distance < 10f || distance > 45f) return false
+        if (distance < 10f || distance > 45f) return false
+        if (hp > 8f || (hp > 6f && distance < 12f)) return false // 3 hearts from 10+, 4 hearts from 12+
         if (OpponentModel.approachSpeed() > 0.15 && distance < 16f) return false
         return true
     }

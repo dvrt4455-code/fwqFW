@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot.bots
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.features.Retreat
 import best.spaghetcodes.duckdueller.bot.BotBase
+import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.features.Bow
 import best.spaghetcodes.duckdueller.bot.features.MovePriority
 import best.spaghetcodes.duckdueller.bot.features.Rod
@@ -121,6 +122,22 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             }
 
             // very low health compared to the opponent: back away, spam the rod, heal
+            // finishing arrow: far off and nearly dead, shoot instead of chasing. checked before the rod logic and the
+            // low health mode, which both take over the whole tick (it never got here behind them)
+            if (Tactics.finishWithBow(opponent()!!, distance) && !Mouse.isUsingProjectile() && !Mouse.rClickDown &&
+                Inventory.countHotbar("bow") > 0 && Inventory.countAll("arrow") > 0) {
+                DebugLog.event("finishing arrow at ${"%.1f".format(distance)}")
+                useBow(distance, fun () { shotsFired++ })
+                return
+            }
+            if (Mouse.isUsingProjectile() && distance > 6f && mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
+                // a draw is in progress: keep still-ish and let it finish (strafing only, no rod logic interfering)
+                Mouse.startTracking()
+                Movement.stopForward()
+                Combat.startRandomStrafe(200, 500)
+                return
+            }
+
             if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
                 return
             }
@@ -190,12 +207,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
 
             // no jumping while comboing: they are the one in the air from our knockback, and staying on the ground
             // keeps the low-ground reach edge (a player above you has to reach further down to hit you)
-
-            // finishing arrow: far off and nearly dead, shoot instead of chasing
-            if (Tactics.finishWithBow(opponent()!!, distance) && shotsFired < maxArrows && !Mouse.isUsingProjectile() && !Mouse.rClickDown &&
-                Inventory.countHotbar("bow") > 0 && Inventory.countHotbar("arrow") > 0) {
-                useBow(distance, fun () { shotsFired++ })
-            }
 
             if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) ||
                 (distance in 16.0..28.0 && shotsFired < maxArrows && !Tactics.underAttack(distance))) {
