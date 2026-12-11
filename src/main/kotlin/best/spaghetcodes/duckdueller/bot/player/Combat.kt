@@ -107,7 +107,10 @@ object Combat {
      * it straight back. -1 = A, 1 = D.
      */
     fun dodgeTo(dir: Int, holdMs: Int) {
-        press(dir)
+        // never dodge into a wall / off an edge: the other way if that side is blocked
+        val blocked = if (dir > 0) Tactics.spaceRight < 1.2 else Tactics.spaceLeft < 1.2
+        val other = if (dir > 0) Tactics.spaceLeft else Tactics.spaceRight
+        press(if (blocked && other >= 1.2) -dir else dir)
         holdUntil = System.currentTimeMillis() + holdMs
         lastFlip = System.currentTimeMillis() // counts as a fresh change: no instant re-flip
     }
@@ -177,7 +180,10 @@ object Combat {
                     strafeDir = 0
                     holdUntil = now + RandomUtils.randomIntInRange(80, 220)
                 } else {
-                    val next = if (strafeDir != 0) -strafeDir else if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1
+                    var next = if (strafeDir != 0) -strafeDir else if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1
+                    // much more room on one side: go that way (works the bot toward the middle of the arena instead of
+                    // drifting into a wall)
+                    if (Tactics.spaceRight - Tactics.spaceLeft > 2.0) next = 1 else if (Tactics.spaceLeft - Tactics.spaceRight > 2.0) next = -1
                     press(next)
                     holdUntil = now + (nextStrafeDelay() * 0.5).toLong().coerceIn(150L, 450L)
                 }

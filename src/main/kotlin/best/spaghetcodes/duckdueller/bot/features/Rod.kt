@@ -379,7 +379,7 @@ interface Rod {
         // rod from there, so the rod lands often and the advantage comes to us. sitting at rod range waiting doesn't
         // find anything. only on the back foot (just rodded / hit, a press that failed) or behind on health does it
         // hold the old distance and back away
-        val holdBack = Tactics.inDisadvantage() || Tactics.backingOffAfterPress() || Tactics.behindOnHp()
+        val holdBack = (Tactics.inDisadvantage() || Tactics.backingOffAfterPress() || Tactics.behindOnHp()) && !Tactics.cornered()
         val holdMin = if (holdBack) maxOf(6.5f, reach + 2.4f) else if (pressing) reach + 0.6f else reach + 0.8f
         val holdMax = if (holdBack) maxOf(8.5f, reach + 4.2f) else if (pressing) reach + 0.4f else reach + 1.6f
         if (rawDistance > (if (holdBack) holdMax + 1f else holdMax)) {

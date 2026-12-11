@@ -1740,9 +1740,11 @@ object Tactics {
     // ---------- walls, drops and the border ----------
     // free space (blocks, up to 3) behind us and to each side, relative to where we face (we face the opponent).
     // blocked = a wall at body height, a drop of more than ~1.5 blocks, or the world border
-    @Volatile var spaceBehind = 3.0
-    @Volatile var spaceLeft = 3.0
-    @Volatile var spaceRight = 3.0
+    @Volatile var spaceBehind = 5.0
+    @Volatile var spaceLeft = 5.0
+    @Volatile var spaceRight = 5.0
+    @Volatile var spaceBackLeft = 5.0
+    @Volatile var spaceBackRight = 5.0
     private var lastWallLog = 0L
 
     private fun freeAlong(p: EntityPlayer, ux: Double, uz: Double, maxDist: Double): Double {
@@ -1759,10 +1761,15 @@ object Tactics {
         return maxDist
     }
 
-    /** our back is against something: walking backwards is no longer an option */
-    fun backBlocked(): Boolean = spaceBehind < 1.0
-    /** close to being cornered: get out sideways before it's too late */
-    fun cornered(): Boolean = spaceBehind < 2.0
+    /** too little room behind (straight back, or diagonally back the way we are strafing): no walking backwards */
+    fun backBlocked(): Boolean {
+        if (spaceBehind < 2.0) return true
+        if (Movement.left() && spaceBackLeft < 1.5) return true
+        if (Movement.right() && spaceBackRight < 1.5) return true
+        return false
+    }
+    /** getting near a wall / edge behind us: work our way out sideways toward open space, don't hold back here */
+    fun cornered(): Boolean = spaceBehind < 3.0
 
     fun wallTick(me: EntityPlayer) {
         try {
@@ -1771,11 +1778,14 @@ object Tactics {
             val fz = cos(yaw)
             val rx = -cos(yaw)
             val rz = -sin(yaw)
-            spaceBehind = freeAlong(me, -fx, -fz, 3.0)
-            spaceRight = freeAlong(me, rx, rz, 3.0)
-            spaceLeft = freeAlong(me, -rx, -rz, 3.0)
+            spaceBehind = freeAlong(me, -fx, -fz, 5.0)
+            spaceRight = freeAlong(me, rx, rz, 5.0)
+            spaceLeft = freeAlong(me, -rx, -rz, 5.0)
+            val d = 0.70710678
+            spaceBackRight = freeAlong(me, (-fx + rx) * d, (-fz + rz) * d, 5.0)
+            spaceBackLeft = freeAlong(me, (-fx - rx) * d, (-fz - rz) * d, 5.0)
         } catch (e: Exception) {
-            spaceBehind = 3.0; spaceLeft = 3.0; spaceRight = 3.0
+            spaceBehind = 5.0; spaceLeft = 5.0; spaceRight = 5.0; spaceBackLeft = 5.0; spaceBackRight = 5.0
         }
         if (backBlocked() && Movement.backward()) {
             Movement.stopBackward()
@@ -1793,9 +1803,9 @@ object Tactics {
         // getting cornered: strafe out toward the side with more room, and keep going that way until there is room
         // behind again (backing into a wall leaves only one way to go: straight into their combo)
         if (cornered() && abs(spaceLeft - spaceRight) >= 0.5) return if (spaceRight > spaceLeft) 1 else -1
-        // a wall or drop right beside us: don't strafe into it
-        if (spaceLeft < 0.6 && spaceRight >= 1.0) return 1
-        if (spaceRight < 0.6 && spaceLeft >= 1.0) return -1
+        // a wall or drop beside us (or diagonally behind on that side): don't strafe into it
+        if ((spaceLeft < 1.2 || spaceBackLeft < 1.0) && spaceRight >= 1.5) return 1
+        if ((spaceRight < 1.2 || spaceBackRight < 1.0) && spaceLeft >= 1.5) return -1
         return try {
             val left = WorldUtils.airOnLeft(p, 2f)
             val right = WorldUtils.airOnRight(p, 2f)
