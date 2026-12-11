@@ -74,6 +74,7 @@ object Combat {
     private var holdUntil = 0L
     private var lastFlip = 0L
     private var prevDist = 99f
+    private var lastJiggleDir = 0
 
     private fun press(dir: Int) {
         if (dir == strafeDir && (Movement.left() || Movement.right())) return
@@ -139,8 +140,27 @@ object Combat {
             return
         }
 
-        val off = Tactics.opponentAimOffset()
         val sinceFlip = now - lastFlip
+
+        // out of their reach: short side steps that alternate (with small pauses), so the bot doesn't drift around
+        // them. long runs one way at a fixed distance are just a circle, they dodge nothing out here
+        if (dist > 4.5f) {
+            if (now >= holdUntil) {
+                if (strafeDir != 0 && RandomUtils.randomIntInRange(1, 100) <= 35) {
+                    lastJiggleDir = strafeDir
+                    Movement.clearLeftRight()
+                    strafeDir = 0
+                    holdUntil = now + RandomUtils.randomIntInRange(80, 220)
+                } else {
+                    val next = if (strafeDir != 0) -strafeDir else if (lastJiggleDir != 0) -lastJiggleDir else if (RandomUtils.randomBool()) -1 else 1
+                    press(next)
+                    holdUntil = now + (nextStrafeDelay() * 0.5).toLong().coerceIn(150L, 450L)
+                }
+            }
+            return
+        }
+
+        val off = Tactics.opponentAimOffset()
         // the direction that takes us further away from their crosshair
         val awayDir = if (off == null) 0 else if (off > 0) -1 else 1
 

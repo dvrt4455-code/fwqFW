@@ -88,13 +88,13 @@ object Tactics {
         // their speed toward us only: the bot holding still while they come is the whole idea, and our own steps
         // must never be what makes it think a fight has started
         val closing = OpponentModel.approachSpeed().coerceAtLeast(0.0)
-        val soon = rawDistance - closing * (3.0 + pingTicks()) <= 3.4 || rawDistance <= 3.3f
+        val soon = rawDistance - closing * (3.0 + pingTicks() * 0.5) <= 3.4 || rawDistance <= 3.3f
         if (!soon) return false
         val hook = me.fishEntity
         if (hook != null && !Adaptive.hookConnected) {
             val flight = if (Mouse.rodFlightTicks > 0.0) Mouse.rodFlightTicks else 3.0
             val landsAt = Adaptive.lastRodCast + 50L + (flight * 50.0).toLong()
-            val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing - pingTicks()).coerceAtLeast(0.0) else 99.0
+            val ticksToContact = if (closing > 0.02) ((rawDistance - 3.1) / closing - pingTicks() * 0.5).coerceAtLeast(0.0) else 99.0
             // keep the hook only if it lands with time to spare: if it misses we still need about a tick and a half
             // to drop the rod and get the sword out before they are in reach
             if (landsAt > now && (landsAt - now) + MISS_RECOVERY_MS < ticksToContact * 50.0) return false
@@ -116,7 +116,7 @@ object Tactics {
         // `closing` a tick. solving  d - 3.1 >= closing * (3 + d / 1.3)  for d, plus a little margin
         val c = closing.coerceIn(0.0, 0.9)
         // the landing point is pushed out by the time a miss needs to be answered (sword out, ~1.5 ticks of their run)
-        val landAt = 3.1 + c * (MISS_RECOVERY_MS / 50.0 + pingTicks())
+        val landAt = 3.1 + c * (MISS_RECOVERY_MS / 50.0 + pingTicks() * 0.5)
         val d = (landAt + 3.0 * c) / (1.0 - c / 1.3) + 0.3 + LossReview.engageAdd // learned from losses
         return d.toFloat().coerceIn(4.2f, 9.0f)
     }
@@ -160,10 +160,11 @@ object Tactics {
     fun safeToCast(me: EntityPlayer, rawDistance: Float): Boolean {
         val held = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val approach = maxOf(OpponentModel.approachSpeed(), 0.0)
-        val worstApproach = maxOf(approach, 0.28) // assume they sprint at us as soon as they see it
-        val reactTicks = if (approach > 0.15) 0.0 else 4.0 // already coming: no reaction time
-        val ticksToContact = ((rawDistance - 3.1) / worstApproach).coerceAtLeast(0.0) + reactTicks
-        val castTicks = (if (held.contains("rod")) 0.5 else 1.0) + 2.0 + rawDistance / 1.3 + MISS_RECOVERY_MS / 50.0 + pingTicks()
+        // already coming: their real speed. not coming: they'd have to react (~4 ticks) and then sprint at us
+        val coming = approach > 0.12
+        val speed = if (coming) approach else 0.28
+        val ticksToContact = ((rawDistance - 3.1) / speed).coerceAtLeast(0.0) + (if (coming) 0.0 else 4.0)
+        val castTicks = (if (held.contains("rod")) 0.5 else 1.0) + 1.5 + rawDistance / 1.3 + MISS_RECOVERY_MS / 50.0
         return castTicks <= ticksToContact
     }
 
@@ -180,7 +181,7 @@ object Tactics {
     fun rodOrMeet(me: EntityPlayer, rawDistance: Float): Int {
         val now = System.currentTimeMillis()
         val closing = OpponentModel.closingRate().coerceAtLeast(0.08)
-        val ticksToContact = ((rawDistance - 3.1) / closing - pingTicks()).coerceAtLeast(0.0)
+        val ticksToContact = ((rawDistance - 3.1) / closing - pingTicks() * 0.5).coerceAtLeast(0.0)
         val hook = me.fishEntity
         // a hook already flying at them: let it land
         if (hook != null && now - Adaptive.lastRodCast < 450) {

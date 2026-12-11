@@ -403,7 +403,8 @@ interface Rod {
         val now = System.currentTimeMillis()
         // re-armed whenever they are back out of the fight for a moment, not only from far away: in Classic the
         // exchanges rarely go further than 6-7 blocks apart
-        if (rawDistance > 6.0f && now - Tactics.lastEngageAt > 700) Tactics.engageArmed = true
+        // re-armed shortly after each engage cast, wherever they are: every new approach gets its rod
+        if (now - Tactics.lastEngageAt > 900) Tactics.engageArmed = true
 
         if (now < Tactics.engageCastUntil && player.fishEntity == null && now - Adaptive.lastRodCast > 150 &&
             Adaptive.lastRodCast > Tactics.lastEngageAt) {
