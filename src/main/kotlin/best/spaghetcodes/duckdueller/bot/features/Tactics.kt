@@ -21,7 +21,7 @@ object Tactics {
     @Volatile var lastRodHit = 0L
     @Volatile var lastCloseRodHit = 0L
     @Volatile var lastSwordHit = 0L
-    private const val CLOSE_HIT_DISTANCE = 6.5f
+    private const val CLOSE_HIT_DISTANCE = 5.0f
 
     // ---------- rod hit gate ----------
 

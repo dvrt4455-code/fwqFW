@@ -27,7 +27,7 @@ object Adaptive {
 
     private val strafeMults = doubleArrayOf(0.6, 1.0, 1.6, 2.2)
     private val leadScales = doubleArrayOf(0.4, 0.7, 1.0)
-    private val rodRanges = doubleArrayOf(3.5, 4.5, 6.0) // distance the bot tries to hold while rodding
+    private val rodRanges = doubleArrayOf(2.5, 3.5, 4.5) // distance the bot tries to hold while rodding
     private const val PRESSURE_ARMS = 2 // 0 = hang back and strafe, 1 = keep pressing W until in range
     private const val PRIOR_WEIGHT = 3.0
     private const val EPSILON = 0.2
@@ -83,7 +83,7 @@ object Adaptive {
      * The distance the bot tries to hold while it is getting its rod hit in
      */
     fun rodRange(): Float {
-        return if (enabled() && inFight) rodRanges[rangeArm].toFloat() else 4.5f
+        return if (enabled() && inFight) rodRanges[rangeArm].toFloat() else 3.5f
     }
 
     /**
