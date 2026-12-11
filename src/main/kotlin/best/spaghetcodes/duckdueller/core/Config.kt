@@ -42,6 +42,22 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val lobbyMovement = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Show Win/Loss Counter",
+        description = "Show this session's and all time wins and losses in the top left corner.",
+        category = "General",
+    )
+    var showStatsHud = true
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Random Opening Path",
+        description = "Out of spawn, walk mostly straight with random A/D taps (stops before any fighting).",
+        category = "General",
+    )
+    var randomOpeningPath = true
+
+    @Property(
     type = PropertyType.SWITCH,
     name = "Disable Chat Messages",
     description = "When this is enabled, the bot will not send any chat messages.",

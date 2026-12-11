@@ -15,13 +15,19 @@ interface Rod {
     fun useRod() {
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
+        Mouse.rodAiming = true
         TimeUtils.setTimeout(fun () {
             Inventory.setInvItem("rod")
-            TimeUtils.setTimeout(fun () {
+            // cast once the (eased) aim has arrived, instead of after a fixed delay: at most ~0.25s
+            val t0 = System.currentTimeMillis()
+            waitForRodAim(t0 + 60, t0 + RandomUtils.randomIntInRange(200, 260)) {
                 val r = RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
+                    Mouse.rodAiming = false
+                    // ease back down to the body over the next moment too, no flick
+                    Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(250, 350)
                 }, RandomUtils.randomIntInRange(30, 70))
                 TimeUtils.setTimeout(fun () {
                     if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
@@ -33,8 +39,21 @@ interface Rod {
                         }
                     }, RandomUtils.randomIntInRange(100, 150))
                 }, r + RandomUtils.randomIntInRange(250, 400))
-            }, RandomUtils.randomIntInRange(50, 90))
+            }
         }, RandomUtils.randomIntInRange(10, 30))
+    }
+
+    /** waits (checking every 10ms, after a short minimum) until the aim is within a few degrees, or the deadline */
+    private fun waitForRodAim(earliest: Long, deadline: Long, cast: () -> Unit) {
+        TimeUtils.setTimeout(fun () {
+            val now = System.currentTimeMillis()
+            // (the first 2 ticks the aim error can still be toward the old target, so not before then)
+            if ((now >= earliest && Mouse.aimError < RandomUtils.randomDoubleInRange(2.0, 3.5).toFloat()) || now >= deadline) {
+                cast()
+            } else {
+                waitForRodAim(earliest, deadline, cast)
+            }
+        }, 10)
     }
 
 }

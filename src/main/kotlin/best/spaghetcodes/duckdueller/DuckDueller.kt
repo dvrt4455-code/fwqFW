@@ -53,6 +53,7 @@ class DuckDueller {
         MinecraftForge.EVENT_BUS.register(Mouse)
         MinecraftForge.EVENT_BUS.register(LobbyMovement)
         MinecraftForge.EVENT_BUS.register(KeyBindings)
+        MinecraftForge.EVENT_BUS.register(best.spaghetcodes.duckdueller.core.StatsHud)
 
         swapBot(config?.bots?.get(config?.currentBot ?: 0) ?: Sumo())
     }

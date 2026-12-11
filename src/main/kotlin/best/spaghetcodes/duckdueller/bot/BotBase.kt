@@ -285,6 +285,10 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         registerPacketListener()
         if (toggled) {
             onTick()
+            // random A/D taps on the way out of spawn (after the bot's own movement, so the tap wins that tick)
+            if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && opponent != null) {
+                best.spaghetcodes.duckdueller.bot.features.OpeningPath.tick(EntityUtils.getDistanceNoY(mc.thePlayer, opponent))
+            }
 
             if (StateManager.state != StateManager.States.PLAYING) {
                 ticksSinceGameStart++
@@ -465,11 +469,13 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 opponentTimer = TimeUtils.setInterval(this::bakery, 0, 500)
             }, quickRefresh)
 
+            best.spaghetcodes.duckdueller.bot.features.OpeningPath.start()
             onGameStart()
         }
     }
 
     private fun gameEnd() {
+        best.spaghetcodes.duckdueller.bot.features.OpeningPath.stop()
         if (toggled()) {
             onGameEnd()
             resetVars()

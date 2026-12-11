@@ -28,6 +28,14 @@ object Mouse {
 
     private var splashAim = 0.0
 
+    // rod aim, humanized: while a rod cast is being aimed (and for a moment after it, on the way back down) the camera
+    // eases toward the target a fraction of the remaining distance each tick, with a lower vertical speed cap,
+    // instead of stepping the full max speed: no snap up to the projectile aim and no flick back down
+    @Volatile var rodAiming = false
+    @Volatile var rodSettleUntil = 0L
+    // how far (degrees) the camera still is from where it wants to look, updated every tick
+    @Volatile var aimError = 0f
+
     fun leftClick() {
         if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem) {
             DuckDueller.mc.thePlayer.swingItem()
@@ -168,8 +176,18 @@ object Mouse {
                     else -> 0.2f
                 }
 
-                val maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
-                val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
+                var maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
+                var maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
+
+                aimError = kotlin.math.sqrt(dyaw * dyaw + dpitch * dpitch)
+                if (rodAiming || System.currentTimeMillis() < rodSettleUntil) {
+                    // ease in: move a random 30-45% of the way each tick (fast when far, slowing as it arrives), and
+                    // never more than 70% of the normal vertical speed
+                    val ease = RandomUtils.randomDoubleInRange(0.30, 0.45).toFloat()
+                    dyaw *= ease
+                    dpitch *= ease * RandomUtils.randomDoubleInRange(0.75, 0.95).toFloat()
+                    maxRotV *= 0.7f
+                }
 
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
