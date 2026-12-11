@@ -169,7 +169,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 val held = mc.thePlayer.heldItem?.unlocalizedName?.lowercase() ?: ""
                 if (distance < 3.8f && !held.contains("sword")) Inventory.setInvItem("sword")
                 // no rod advantage: only swing back when they are really in our reach, never start swinging early
-                if (distance <= 3.5f && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
+                if (distance <= Tactics.ourReach() && held.contains("sword")) Mouse.startLeftAC() else Mouse.stopLeftAC()
                 return
             }
 

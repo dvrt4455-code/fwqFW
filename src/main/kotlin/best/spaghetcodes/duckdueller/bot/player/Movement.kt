@@ -23,6 +23,7 @@ object Movement {
     }
 
     fun stopForward() {
+        if (System.currentTimeMillis() < best.spaghetcodes.duckdueller.bot.features.Tactics.forceForwardUntil) return
         if (DuckDueller.bot?.toggled() == true) {
             forward = false
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, false)

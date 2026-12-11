@@ -548,8 +548,19 @@ interface Rod {
 
     private fun waitForRodAim(seq: Int, deadline: Long, cast: () -> Unit) {
         if (seq != Adaptive.rodSeq) return
-        if (Mouse.aimError() < aimTolerance() || System.currentTimeMillis() >= deadline) {
+        val now = System.currentTimeMillis()
+        val err = Mouse.aimError()
+        if (err < aimTolerance()) {
             cast()
+        } else if (now >= deadline) {
+            // the aim hasn't arrived. close enough: throw. far off (about 1 in 7 throws went out 6+ degrees off): give it
+            // a little longer, and if it still isn't there, don't waste the throw
+            if (err < aimTolerance() * 2f) cast()
+            else if (now < deadline + 150) TimeUtils.setTimeout(fun () { waitForRodAim(seq, deadline, cast) }, 8)
+            else {
+                DebugLog.event("throw skipped: aim ${"%.1f".format(err)} deg off")
+                Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
+            }
         } else {
             TimeUtils.setTimeout(fun () {
                 waitForRodAim(seq, deadline, cast)

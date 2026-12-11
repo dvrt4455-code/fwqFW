@@ -158,7 +158,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (entity != null) {
                             if (entity.entityId == attackedID) {
                                 attackedID = -1
-                                if (mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) LossReview.swordHit()
+                                if (mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+                                    LossReview.swordHit()
+                                    val o = opponent
+                                    if (o != null && mc.thePlayer != null) Tactics.noteOurHitDistance(EntityUtils.getDistanceNoY(mc.thePlayer, o))
+                                }
                                 DebugLog.event("we hit them (held ${mc.thePlayer?.heldItem?.unlocalizedName})")
                                 onAttack()
                                 combo++

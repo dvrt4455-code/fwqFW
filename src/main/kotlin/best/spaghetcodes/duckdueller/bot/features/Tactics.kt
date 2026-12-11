@@ -25,6 +25,8 @@ object Tactics {
 
     // while this is in the future Movement.stopJumping() is ignored, so a step jump can't be cancelled by the bot's own logic
     @Volatile var forceJumpUntil = 0L
+    // while this is in the future Movement.stopForward() is ignored (the W of a jump reset)
+    @Volatile var forceForwardUntil = 0L
 
     // when the last rod hit / sword hit landed. a "close" rod hit is one that landed from rod range, the gate only
     // counts those: a hit from across the arena doesn't set up a combo
@@ -157,7 +159,63 @@ object Tactics {
      * server add lag: what we see of them is half our ping old, they see us where we were half their ping ago, and
      * servers allow some reach leniency for that. In practice ~3.8-4 blocks, a bit more the higher our ping.
      */
-    fun theirReach(): Float = (3.8 + 0.06 * pingTicks()).toFloat().coerceAtMost(4.3f)
+    fun theirReach(): Float {
+        val base = (3.8 + 0.06 * pingTicks()).toFloat().coerceAtMost(4.3f)
+        // what actually happens on this server beats any formula: the distance (as we see it) at which their sword
+        // hits really land on us. with lag that can be 5-7 blocks
+        val learned = percentile(takenHitDist, 0.75)
+        return if (learned != null) maxOf(base, learned.coerceAtMost(7.5f)) else base
+    }
+
+    /** how far (as we see it) our own sword hits actually land from, learned the same way */
+    fun ourReach(): Float {
+        val learned = percentile(dealtHitDist, 0.6)
+        return if (learned != null) learned.coerceIn(3.2f, 6.0f) else 3.5f
+    }
+
+    // distances of real (damaging) sword hits, kept for the whole session (not reset per game): the lag is the server's
+    private val takenHitDist = ArrayDeque<Float>()
+    private val dealtHitDist = ArrayDeque<Float>()
+    private var pendingTakenAt = 0L
+    private var pendingTakenDist = 0f
+    private var pendingTakenHp = 0f
+
+    @Synchronized
+    private fun percentile(q: ArrayDeque<Float>, p: Double): Float? {
+        if (q.size < 4) return null
+        val sorted = q.sorted()
+        return sorted[((sorted.size - 1) * p).toInt()]
+    }
+
+    @Synchronized
+    private fun addSample(q: ArrayDeque<Float>, d: Float) {
+        q.addLast(d)
+        while (q.size > 16) q.removeFirst()
+    }
+
+    /** our sword hit landed from this distance (as we saw it) */
+    fun noteOurHitDistance(d: Float) { if (d in 1.5f..10f) addSample(dealtHitDist, d) }
+
+    /** a sword hit on us: kept as a reach sample once our health shows it really did damage */
+    private fun noteTakenCandidate(d: Float, hp: Float) {
+        pendingTakenAt = System.currentTimeMillis()
+        pendingTakenDist = d
+        pendingTakenHp = hp
+    }
+
+    private fun checkTakenCandidate(me: EntityPlayer) {
+        if (pendingTakenAt == 0L) return
+        val now = System.currentTimeMillis()
+        if (me.health + me.absorptionAmount < pendingTakenHp - 0.5f) {
+            if (pendingTakenDist in 1.5f..10f) {
+                addSample(takenHitDist, pendingTakenDist)
+                DebugLog.event("reach sample: hit at ${"%.2f".format(pendingTakenDist)}, their reach now ${"%.2f".format(theirReach())}")
+            }
+            pendingTakenAt = 0L
+        } else if (now - pendingTakenAt > 400) {
+            pendingTakenAt = 0L // no damage: a rod hit or immunity, not a reach sample
+        }
+    }
 
     /** where a hook or a step has to be done by: the edge of their real reach */
     fun contactDistance(): Double = theirReach() - 0.2
@@ -333,6 +391,7 @@ object Tactics {
      * It lasts a moment after the cause and ends early as soon as we land a hit of our own.
      */
     fun disadvantageTick(me: EntityPlayer, opp: EntityPlayer, distance: Float) {
+        checkTakenCandidate(me)
         val now = System.currentTimeMillis()
         val myHeld = me.heldItem?.unlocalizedName?.lowercase() ?: ""
         val oppSword = opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
@@ -401,6 +460,7 @@ object Tactics {
             else -> "sword"
         }
 
+        if (kind == "sword") noteTakenCandidate(d, me.health + me.absorptionAmount)
         when (kind) {
             "sword" -> if (d <= SWING_RANGE) {
                 lastCounter = "hit back"
@@ -597,7 +657,8 @@ object Tactics {
         // range to hit straight back instead of being carried into their next hit
         val sprintHit = opp.isSprinting && OpponentModel.approachSpeed() > 0.08
         if (!(comboOnUs || sprintHit) || now - lastJumpReset < 800) return
-        if (!me.onGround || !Movement.forward() || Mouse.isUsingProjectile() || Mouse.rodAiming) return
+        // (no "holding W" requirement: in passive play it almost never is, so the reset never fired)
+        if (!me.onGround || Mouse.isUsingProjectile() || Mouse.rodAiming) return
 
         val r0 = (jrGood[0] + 1) / (jrTried[0] + 2)
         val r1 = (jrGood[1] + 1) / (jrTried[1] + 2)
@@ -610,7 +671,11 @@ object Tactics {
         DebugLog.event("jump reset")
         mc.addScheduledTask {
             if (now >= forceJumpUntil) {
+                // a jump reset is a sprint jump into them: W and sprint for the moment of the jump
                 forceJumpUntil = System.currentTimeMillis() + 100
+                forceForwardUntil = System.currentTimeMillis() + 160
+                Movement.startSprinting()
+                Movement.startForward()
                 Movement.startJumping()
                 TimeUtils.setTimeout(fun () { Movement.stopJumping() }, 110)
             }
