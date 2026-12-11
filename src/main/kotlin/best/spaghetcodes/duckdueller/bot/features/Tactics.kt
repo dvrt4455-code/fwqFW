@@ -466,6 +466,11 @@ object Tactics {
         // no block right around our own swings: the hit has to go out with the block released (like a real client),
         // and no block tap after our hits (that was a sprint reset, removed)
         val swinging = now - Mouse.attackIntentAt < 150
+        // block hit: a short block right after our hit lands (in the gap before the next swing), while they are in
+        // reach and swinging back, so their trade hit lands on the block. the next click lets go of it and swings
+        val oppB = DuckDueller.bot?.opponent()
+        val blockHit = now - lastSwordHit in 20..80 && oppB != null &&
+                (oppB.isSwingInProgress || OpponentModel.swungRecently(250)) && opponentAimedAtUs()
         val tanking = beingComboed && me.hurtTime > 0 && distance <= 3.5f
         // guarding: standing our ground without an advantage while they swing at us from in reach. a sword block
         // halves melee damage, and since the bot is standing anyway the slow walk while blocking costs little
@@ -473,7 +478,7 @@ object Tactics {
         val theySwing = opp != null && (opp.isSwingInProgress || OpponentModel.swungRecently(200))
         // with high ping their swing shows up too late to block in time: guard as soon as they are in reach and aimed
         val guarding = now < passiveContactUntil && distance <= 3.6f && opponentAimedAtUs() && (theySwing || pingTicks() > 2.4)
-        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && !swinging && (tanking || guarding)
+        val want = (DuckDueller.config?.blockHit ?: true) && held.contains("sword") && !busy && distance <= 3.6f && (blockHit || (!swinging && (tanking || guarding)))
         Mouse.setBlocking(want)
     }
 
@@ -977,10 +982,25 @@ object Tactics {
      * winning the exchange right now (it hit them last, recently). Out of fighting range (6+) it may walk. Without
      * that, contact is answered standing: strafe, and swing as they step into reach.
      */
+    /**
+     * A big health lead: 4+ hearts ahead, or they are at 3 hearts or less while we have at least 3 hearts more. Only
+     * then does health alone let the bot press in. Still not carelessly: never while we are on the back foot or they
+     * are comboing us, and the rod on their approach and the sword-first check still run first.
+     */
+    fun bigHpLead(): Boolean {
+        val me = DuckDueller.mc.thePlayer ?: return false
+        val opp = DuckDueller.bot?.opponent() ?: return false
+        val mine = me.health + me.absorptionAmount
+        val theirs = opp.health + opp.absorptionAmount
+        val big = mine - theirs >= 8f || (theirs <= 6f && mine >= theirs + 6f)
+        return big && !inDisadvantage() && opponentComboNow < 1
+    }
+
     fun mayPush(distance: Float, combo: Int): Boolean {
         val now = System.currentTimeMillis()
         if (distance > 6f) return true
         if (rodAdvantageLive(distance)) return true
+        if (bigHpLead() && !underAttack(distance)) return true
         return combo >= 1 && now - lastSwordHit < 700 && lastSwordHit > lastHitTaken
     }
 
@@ -1025,6 +1045,8 @@ object Tactics {
         val swordOnlyTooLong = gateOffSince > 0L && now - gateOffSince > LossReview.swordPhaseMs.toLong() && combo < 2 && distance > MELEE_EXIT
         // a rod hit from close range landed: go in now, while they are knocked back with their sprint gone
         if (rodAdvantageLive(distance)) return off("rod hit landed, going in")
+        // a big health lead: inside 5 blocks go for it with the sword (outside that the rod keeps going)
+        if (bigHpLead() && distance < 5.0f) return off("big health lead, going in")
         // a sword combo is running: keep it going, the rod would only break it
         if (inCombo(combo) && distance < 6f) return off("in a combo")
         // rod first, always: no going in on anything but a rod hit. the only exception is an opening where they
@@ -1046,8 +1068,8 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (inDisadvantage()) return false // on the back foot: no running in, reset first
-        // passive: only a rod hit we can still use sends the bot in
-        return rodAdvantageLive(distance)
+        // passive: only a rod hit we can still use, or a big health lead, sends the bot in
+        return rodAdvantageLive(distance) || (bigHpLead() && distance < 5.5f)
     }
 
     @Volatile var punishWhy = ""
