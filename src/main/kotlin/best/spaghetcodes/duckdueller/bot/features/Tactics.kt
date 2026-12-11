@@ -1040,6 +1040,7 @@ object Tactics {
         if (distance <= maxOf(CLOSE_HIT_DISTANCE, ourReach() + 1.2f).coerceAtMost(6.5f)) {
             lastCloseRodHit = now
             openedWithRod = true
+            fightOpenedAt = now
             // nothing rod related may hold the bot back now: the engage hold and the pre-aim end, it goes in
             engageCastUntil = 0L
             rodPressUntil = 0L
@@ -1491,7 +1492,22 @@ object Tactics {
             openedWithRod = false
             DebugLog.event("they turned it around: back to rod first")
         }
+        // the advantage from one rod hit lasts one exchange, not the rest of the match: once they hit us back, or
+        // our sword hasn't landed for a moment, that exchange is over and the next one starts with the rod again
+        // (mid-match the players are rarely far enough apart for the "apart" rule above, so the bot used to sword
+        // fight for the rest of the game after its first rod hit)
+        if (openedWithRod) {
+            val lastOurs = maxOf(lastSwordHit, fightOpenedAt, lastCloseRodHit)
+            if (lastHitTaken > fightOpenedAt && lastHitTaken > lastSwordHit) {
+                openedWithRod = false
+                DebugLog.event("exchange over (they hit back): rod again")
+            } else if (now - lastOurs > 1200) {
+                openedWithRod = false
+                DebugLog.event("exchange over (no hit for 1.2s): rod again")
+            }
+        }
     }
+    @Volatile var fightOpenedAt = 0L
 
     /**
      * How long after a cast the rod has to stay in hand. Switching items removes the hook on the server, and our
