@@ -375,6 +375,19 @@ object Mouse {
 
     @SubscribeEvent
     fun onTick(ev: TickEvent.ClientTickEvent) {
+        // durability guard, before the game reads the keys this tick: the use key held down with the rod in hand and
+        // a hook out would reel it in, which costs durability. the hook is always dropped by switching hotbar slots
+        // instead, so the use key never stays down on a rod with a hook out
+        if (ev.phase == TickEvent.Phase.START) {
+            val p = DuckDueller.mc.thePlayer
+            if (p != null && p.fishEntity != null && DuckDueller.bot?.toggled() == true &&
+                p.heldItem?.unlocalizedName?.lowercase()?.contains("rod") == true &&
+                DuckDueller.mc.gameSettings.keyBindUseItem.isKeyDown) {
+                rClickDown = false
+                blockKey = false
+                KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindUseItem.keyCode, false)
+            }
+        }
         // failsafe: a projectile flag that never got cleared would stop the bot from swinging for the rest of the fight
         if (rodAiming || _usingProjectile) {
             val t = System.currentTimeMillis()

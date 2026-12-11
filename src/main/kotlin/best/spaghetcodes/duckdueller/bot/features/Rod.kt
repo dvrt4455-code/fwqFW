@@ -40,7 +40,9 @@ interface Rod {
             return
         }
 
-        val fast = DuckDueller.config?.fastRod ?: true
+        // the hook is always dropped with the hotbar switch trick (switch off the rod for a tick), never reeled in:
+        // reeling costs durability, a switch costs nothing
+        val fast = true
         val seq = Adaptive.nextRodSeq()
         DebugLog.event("useRod #$seq")
         Mouse.stopLeftAC()
@@ -195,16 +197,6 @@ interface Rod {
         Inventory.setInvItem("sword")
         Mouse.startLeftAC()
         Tactics.lockMelee(700)
-    }
-
-    private fun reelIn(seq: Int) {
-        if (seq != Adaptive.rodSeq) return
-        if (mc_.thePlayer?.fishEntity == null) return // already gone
-        if (Mouse.rClickDown || System.currentTimeMillis() - Mouse.lastRClickAt < 210) {
-            TimeUtils.setTimeout(fun () { reelIn(seq) }, 8)
-            return
-        }
-        Mouse.rClick(RandomUtils.randomIntInRange(60, 80))
     }
 
     private fun whenClickReady(seq: Int, then: () -> Unit) {

@@ -154,9 +154,10 @@ object Tactics {
         if (hasRod && noAdvantage && !underAttack(distance) && !OpponentModel.outpacesBackpedal() && !punishWindow(distance)) {
             if (now < backupUntil) {
                 if (distance >= 5.0f) backupUntil = 0L else on = true
-            } else if (inMelee && now - lastBackup > 1500) {
-                // decide once per entry into melee, most of the time it backs up, sometimes it just trades
-                if (Math.random() < (Adaptive.backupChance() + LossReview.backupBiasAdd).coerceIn(0.0, 1.0) * 0.5) {
+            } else if (inMelee && now - lastBackup > 1200 && lastCloseRodHit < now - 1500) {
+                // no rod hit behind this: play it passive, back off to rod range and get the rod advantage first
+                // (only when they aren't chasing, checked above: backing off is slower than their sprint)
+                if (Math.random() < (Adaptive.backupChance() + LossReview.backupBiasAdd + 0.3).coerceIn(0.0, 1.0)) {
                     lastBackup = now
                     backupUntil = now + 450 + (Math.random() * 350).toLong()
                     on = true
@@ -708,9 +709,9 @@ object Tactics {
         if (lastCloseRodHit > 0 && now - lastCloseRodHit < 900 && distance < 7f) return off("rod hit landed, going in")
         // a sword combo is running: keep it going, the rod would only break it
         if (inCombo(combo) && distance < 6f) return off("in a combo")
-        // clearly ahead on tempo (knockback, sprint, momentum...) and they are nearly in reach: take the first hit
-        if (adv >= advantageNeeded() && !swordOnlyTooLong && distance < 5.5f) return off("advantage ($adv: $advantageWhy)")
-        if (distance < 5.5f && punishWindow(distance)) return off("punish: $punishWhy")
+        // rod first, always: no going in on anything but a rod hit. the only exception is an opening where they
+        // can't fight back at all (drawing a bow / eating right in front of us), and even then only point blank
+        if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) return off("punish: $punishWhy")
         // they are comboing us right on top of us: hit back. once we are knocked out of reach, the rod is the combo breaker
         if (opponentCombo >= 2 && distance < MELEE_EXIT) return off("they are comboing")
         // beyond what a hook can reach, just run in
@@ -728,8 +729,8 @@ object Tactics {
     fun chargeNow(distance: Float): Boolean {
         if (distance <= MELEE_ENTER || distance >= 10f || underAttack(distance)) return false
         if (lastCloseRodHit > 0 && System.currentTimeMillis() - lastCloseRodHit < 900) return true
-        if (advantageScore >= advantageNeeded() && distance < 5.5f) return true
-        if (distance < 5.5f && punishWindow(distance)) {
+        // nothing else sends the bot in: no rod advantage, no charge (see the rod gate)
+        if (distance < 4.0f && punishWindow(distance) && (punishWhy == "drawing bow" || punishWhy == "eating/drinking")) {
             Adaptive.startPunish(punishWhy) // scored over the next 2.5 s, so it learns which openings pay off
             return true
         }

@@ -12,6 +12,8 @@ object Inventory {
         val _item = item.lowercase()
         // a held block key would use the next item the moment it is selected (casting the rod, drawing the bow)
         if (!_item.contains("sword")) Mouse.setBlocking(false)
+        // selecting the rod with the use key still held would reel a hook that is out (that costs durability)
+        if (_item.contains("rod") && Mouse.rClickDown) Mouse.rClickUp()
         if (DuckDueller.mc.thePlayer != null && DuckDueller.mc.thePlayer.inventory != null) {
             for (i in 0..8) {
                 val stack = DuckDueller.mc.thePlayer.inventory.getStackInSlot(i)
