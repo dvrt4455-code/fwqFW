@@ -64,16 +64,18 @@ interface Rod {
                             }
                         }, RandomUtils.randomIntInRange(60, 80))
 
-                        // fast mode reels in with the next click, which can't come earlier than 200 ms after the cast
-                        val earliest = if (fast) castAt + 210 else castAt + 50
+                        // fast mode drops the hook by flicking to another hotbar slot and back (no reel click, no
+                        // durability loss, and no extra 200 ms click delay), so it can go as soon as the hook is done
+                        val earliest = castAt + 50
                         val deadline = maxOf(castAt + maxOf(r + 20, flightMs + 55), earliest)
 
                         // wait for the hook to connect or miss, then pull back
                         switchAwayWhenDone(seq, earliest, deadline, doubleArrayOf(Double.MAX_VALUE)) {
                             if (fast) {
-                                // stay on the rod and reel the hook in, the next cast can go out right away.
-                                // whoever is in charge switches back to the sword when the rod phase is over
-                                reelIn(seq)
+                                // flick away and back: the hook dies when the held item changes, so the next cast
+                                // can go out right away. whoever is in charge switches back to the sword when the
+                                // rod phase is over
+                                flickRod(seq)
                             } else {
                                 val held = mc_.thePlayer?.heldItem
                                 if (held != null && !held.unlocalizedName.lowercase().contains("bow")) {
@@ -91,6 +93,18 @@ interface Rod {
                 }
             }, switchWait)
         }, RandomUtils.randomIntInRange(3, 10))
+    }
+
+    private fun flickRod(seq: Int) {
+        if (seq != Adaptive.rodSeq) return
+        if (mc_.thePlayer?.fishEntity == null) return // already gone
+        Inventory.setInvItem("sword")
+        // the hook is removed on the next game tick after the held item changes, so stay off the rod for one tick
+        TimeUtils.setTimeout(fun () {
+            if (StateManager.state != StateManager.States.PLAYING) return
+            val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+            if (!held.contains("rod") && !held.contains("bow")) Inventory.setInvItem("rod")
+        }, RandomUtils.randomIntInRange(55, 70))
     }
 
     private fun reelIn(seq: Int) {
