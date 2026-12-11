@@ -29,6 +29,12 @@ object OpponentModel {
     private var avgHold = 10.0
     var lateralSpeedNow = 0.0
     private val flips = ArrayDeque<Long>()
+    // strafe pattern: the last few run lengths (ticks between A/D flips), their sideways speed while running, and
+    // where they have been over the last two seconds (world x/z), to find the middle and the width of their strafe
+    private val holds = ArrayDeque<Int>()
+    private var strafeSpeed = 0.0
+    private val trail = ArrayDeque<DoubleArray>()
+    var lastStrafeMode = "-"
     private var stillTicks = 0
 
     // ---- getting rodded ----
@@ -89,6 +95,10 @@ object OpponentModel {
         avgHold = 10.0
         lateralSpeedNow = 0.0
         flips.clear()
+        holds.clear()
+        strafeSpeed = 0.0
+        trail.clear()
+        lastStrafeMode = "-"
         stillTicks = 0
         fleeing = false
         standing = false
@@ -269,7 +279,11 @@ object OpponentModel {
         if (sign != 0) {
             if (lastLatSign != 0 && sign != lastLatSign) {
                 flips.addLast(now)
-                if (latRun >= 2) avgHold = (avgHold * 0.7 + latRun * 0.3).coerceIn(4.0, 30.0)
+                if (latRun >= 2) {
+                    avgHold = (avgHold * 0.7 + latRun * 0.3).coerceIn(4.0, 30.0)
+                    holds.addLast(latRun.coerceAtMost(40))
+                    while (holds.size > 6) holds.removeFirst()
+                }
                 latRun = 0
             } else {
                 latRun++
@@ -278,6 +292,11 @@ object OpponentModel {
         }
         while (flips.isNotEmpty() && now - flips.first() > 2000) flips.removeFirst()
         strafeRate = flips.size / 2.0
+        if (sign != 0) strafeSpeed = strafeSpeed * 0.8 + abs(lat).coerceAtMost(0.4) * 0.2
+        // a run that has gone on far longer than their usual ones means they stopped strafing: forget the old pattern
+        if (latRun > 30) holds.clear()
+        trail.addLast(doubleArrayOf(opp.posX, opp.posZ))
+        while (trail.size > 40) trail.removeFirst()
 
         stillTicks = if (abs(mx) + abs(mz) < 0.02) stillTicks + 1 else 0
         standing = stillTicks >= 12
@@ -300,7 +319,74 @@ object OpponentModel {
      * how often they change direction: a player who flips A/D every half second is probably about to reverse, so
      * leading him by the full flight time throws the hook into empty space behind him.
      */
-    fun runInfo(): String = "run=$latRun/${"%.0f".format(avgHold)} lat=${"%.2f".format(lateralSpeedNow)}"
+    fun runInfo(): String = "run=$latRun/${"%.0f".format(avgHold)} lat=${"%.2f".format(lateralSpeedNow)} $lastStrafeMode"
+
+    /**
+     * Where a strafing player will be, sideways, [ticks] ticks from what we see now, as a world x/z offset from where
+     * he is. Null when he isn't strafing back and forth (then the plain velocity lead is right).
+     *
+     * Leading a strafer by his speed times the hook's flight throws it where he would be if he never turned, but with
+     * 150-200ms ping the lead is 12-16 ticks and most strafers turn every 5-10. So: play his A/D pattern forward
+     * (finish this run, turn, run his usual length, turn...) to get where he should be. Each turn we have to guess
+     * adds doubt (his runs aren't all the same length), and the more doubt, the more the aim moves to the middle of
+     * the strip he has been strafing over, which is where he spends the most time. Never aims outside that strip.
+     */
+    fun strafeOffset(ticks: Double): DoubleArray? {
+        if (samples < 8 || standing || holds.size < 2 || strafeRate < 1.0 || lastLatSign == 0 || trail.size < 10) {
+            lastStrafeMode = "lin"
+            return null
+        }
+        val lx = lastUz  // sideways axis, the same one lat is measured along
+        val lz = -lastUx
+        val mean = holds.average()
+        var varSum = 0.0
+        for (h in holds) varSum += (h - mean) * (h - mean)
+        val spread = sqrt(varSum / holds.size)
+        val regular = (1.0 - 1.2 * spread / mean.coerceAtLeast(1.0)).coerceIn(0.15, 1.0)
+        val v = strafeSpeed.coerceIn(0.05, 0.35)
+
+        // play the pattern forward
+        var dir = lastLatSign.toDouble()
+        var left = (mean - latRun).coerceAtLeast(1.0)
+        var t = 0.0
+        var pos = 0.0
+        var turns = 0
+        while (t < ticks) {
+            val step = minOf(left, ticks - t)
+            pos += dir * v * step
+            t += step
+            left -= step
+            if (left <= 0.0 && t < ticks) {
+                dir = -dir
+                left = mean.coerceAtLeast(2.0)
+                turns++
+            }
+        }
+        // how much to trust that: full if he isn't due to turn before the hook gets there (but a run that is already
+        // at his usual length could end any tick), less with every turn we had to guess
+        var trust = Math.pow(regular, turns.toDouble())
+        if (turns == 0 && latRun >= mean) trust *= 0.6
+
+        // the strip he strafes over, relative to where he is now
+        val cx = trail.last()[0]
+        val cz = trail.last()[1]
+        var lo = 0.0
+        var hi = 0.0
+        var sum = 0.0
+        for (p in trail) {
+            val o = (p[0] - cx) * lx + (p[1] - cz) * lz
+            if (o < lo) lo = o
+            if (o > hi) hi = o
+            sum += o
+        }
+        val middle = sum / trail.size
+        val width = hi - lo
+        var off = trust * pos + (1.0 - trust) * middle
+        // keep it inside the strip (plus a little, he can stretch a run), unless he is clearly going somewhere
+        if (width > 0.6) off = off.coerceIn(lo - 0.4, hi + 0.4)
+        lastStrafeMode = "strafe t=${"%.1f".format(ticks)} turns=$turns trust=${"%.2f".format(trust)} off=${"%.2f".format(off)} w=${"%.1f".format(width)}"
+        return doubleArrayOf(lx * off, lz * off)
+    }
 
     fun leadVelocity(horizon: Double = 7.0): DoubleArray? {
         if (samples < 4) return null

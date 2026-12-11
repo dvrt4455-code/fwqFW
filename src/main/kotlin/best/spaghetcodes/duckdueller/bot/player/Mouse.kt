@@ -642,11 +642,12 @@ object Mouse {
         val sz = player.posZ + selfVelZ * launchTicks - sin(yawRad) * 0.16
 
         // THEIR movement, split into toward/away from us and sideways (strafing)
-        val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) + launchTicks + 1.0
+        val netTicks = networkLeadTicks(player)
+        // the whole time until the hook gets there, ping included (it is most of it at 150-200ms)
+        val horizon = (if (rodFlightTicks > 0.0) rodFlightTicks else 5.0) + launchTicks + 1.0 + netTicks
         val model = OpponentModel.leadVelocity(horizon)
         val vx = model?.get(0) ?: (target.posX - target.prevPosX).coerceIn(-0.4, 0.4)
         val vz = model?.get(1) ?: (target.posZ - target.prevPosZ).coerceIn(-0.4, 0.4)
-        val netTicks = networkLeadTicks(player)
 
         // the toward/away part keeps the learned scale. the sideways part is what makes a strafer dodge a rod aimed
         // at where he is: lead it by the full time the hook needs (never less than 85% of it, whatever was learned),
@@ -678,11 +679,22 @@ object Mouse {
             val vlz = vz - vr * uz
             val lat = sqrt(vlx * vlx + vlz * vlz)
 
-            var px = target.posX + vr * ux * leadT * radScale + vlx * leadT * latScale
-            var pz = target.posZ + vr * uz * leadT * radScale + vlz * leadT * latScale
-            if (lat > 0.06) {
-                px += vlx / lat * strafeOvershoot
-                pz += vlz / lat * strafeOvershoot
+            var px = target.posX + vr * ux * leadT * radScale
+            var pz = target.posZ + vr * uz * leadT * radScale
+            // a back-and-forth strafer: aim where his A/D pattern puts him when the hook arrives (or the middle of
+            // his strafe when that is too uncertain). in the air he can't turn, so lead him straight
+            val strafe = if (inAir || target !is EntityPlayer) null else OpponentModel.strafeOffset(leadT)
+            if (strafe != null) {
+                px += strafe[0]
+                pz += strafe[1]
+            } else {
+                // someone running one way (or not strafing at all): straight lead, a little past it if he is moving
+                px += vlx * leadT * latScale
+                pz += vlz * leadT * latScale
+                if (lat > 0.06) {
+                    px += vlx / lat * strafeOvershoot
+                    pz += vlz / lat * strafeOvershoot
+                }
             }
 
             val dx = px - sx
