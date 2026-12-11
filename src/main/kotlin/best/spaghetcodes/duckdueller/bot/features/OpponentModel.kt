@@ -35,6 +35,7 @@ object OpponentModel {
     private var strafeSpeed = 0.0
     private val trail = ArrayDeque<DoubleArray>()
     var lastStrafeMode = "-"
+    private var latVel = 0.0
     private var stillTicks = 0
 
     // ---- getting rodded ----
@@ -99,6 +100,8 @@ object OpponentModel {
         strafeSpeed = 0.0
         trail.clear()
         lastStrafeMode = "-"
+        latVel = 0.0
+        strafeHitOdds = -1.0
         stillTicks = 0
         fleeing = false
         standing = false
@@ -293,6 +296,7 @@ object OpponentModel {
         while (flips.isNotEmpty() && now - flips.first() > 2000) flips.removeFirst()
         strafeRate = flips.size / 2.0
         if (sign != 0) strafeSpeed = strafeSpeed * 0.8 + abs(lat).coerceAtMost(0.4) * 0.2
+        latVel = latVel * 0.3 + lat.coerceIn(-0.4, 0.4) * 0.7
         // a run that has gone on far longer than their usual ones means they stopped strafing: forget the old pattern
         if (latRun > 30) holds.clear()
         trail.addLast(doubleArrayOf(opp.posX, opp.posZ))
@@ -334,38 +338,21 @@ object OpponentModel {
     fun strafeOffset(ticks: Double): DoubleArray? {
         if (samples < 8 || standing || holds.size < 2 || strafeRate < 1.0 || lastLatSign == 0 || trail.size < 10) {
             lastStrafeMode = "lin"
+            strafeHitOdds = -1.0
             return null
         }
         val lx = lastUz  // sideways axis, the same one lat is measured along
         val lz = -lastUx
-        val mean = holds.average()
-        var varSum = 0.0
-        for (h in holds) varSum += (h - mean) * (h - mean)
-        val spread = sqrt(varSum / holds.size)
-        val regular = (1.0 - 1.2 * spread / mean.coerceAtLeast(1.0)).coerceIn(0.15, 1.0)
-        val v = strafeSpeed.coerceIn(0.05, 0.35)
+        val vmax = strafeSpeed.coerceIn(0.05, 0.35)
 
-        // play the pattern forward
-        var dir = lastLatSign.toDouble()
-        var left = (mean - latRun).coerceAtLeast(1.0)
-        var t = 0.0
-        var pos = 0.0
-        var turns = 0
-        while (t < ticks) {
-            val step = minOf(left, ticks - t)
-            pos += dir * v * step
-            t += step
-            left -= step
-            if (left <= 0.0 && t < ticks) {
-                dir = -dir
-                left = mean.coerceAtLeast(2.0)
-                turns++
-            }
+        // every way his next runs could go, from the run lengths he has actually used: this run ends like one of
+        // them, the runs after like one of them. each is played forward tick by tick with real ground momentum
+        // (a turn takes a few ticks to come to full speed the other way, it isn't instant)
+        val ends = ArrayList<Double>()
+        for (hj in holds) {
+            val rem = (hj - latRun).toDouble().coerceAtLeast(0.5)
+            for (hi in holds) ends.add(playStrafe(rem, hi.toDouble().coerceAtLeast(2.0), vmax, ticks))
         }
-        // how much to trust that: full if he isn't due to turn before the hook gets there (but a run that is already
-        // at his usual length could end any tick), less with every turn we had to guess
-        var trust = Math.pow(regular, turns.toDouble())
-        if (turns == 0 && latRun >= mean) trust *= 0.6
 
         // the strip he strafes over, relative to where he is now
         val cx = trail.last()[0]
@@ -381,31 +368,61 @@ object OpponentModel {
         }
         val middle = sum / trail.size
         val width = hi - lo
-        var off = trust * pos + (1.0 - trust) * middle
-        // keep it inside the strip (plus a little, he can stretch a run), unless he is clearly going somewhere
-        if (width > 0.6) off = off.coerceIn(lo - 0.4, hi + 0.4)
-        lastStrafeMode = "strafe t=${"%.1f".format(ticks)} turns=$turns trust=${"%.2f".format(trust)} off=${"%.2f".format(off)} w=${"%.1f".format(width)}"
-        return doubleArrayOf(lx * off, lz * off)
+
+        // aim at the spot that the most of those endings fall within hook reach of (the hook's box and his together
+        // are about 0.7 wide either side; 0.6 leaves a margin). ties go to the spot nearer the middle of them
+        val reach = 0.6
+        ends.sort()
+        val median = ends[ends.size / 2]
+        val candidates = ArrayList<Double>(ends)
+        candidates.add(middle)
+        candidates.add(median)
+        var best = median
+        var bestCount = -1
+        for (c in candidates) {
+            val cc = if (width > 0.6) c.coerceIn(lo - 0.4, hi + 0.4) else c
+            var n = 0
+            for (e in ends) if (abs(e - cc) <= reach) n++
+            if (n > bestCount || (n == bestCount && abs(cc - median) < abs(best - median))) {
+                bestCount = n
+                best = cc
+            }
+        }
+        // centre the spot on the endings it covers, so the margin is even both sides
+        var cs = 0.0
+        var cn = 0
+        for (e in ends) if (abs(e - best) <= reach) { cs += e; cn++ }
+        if (cn > 0) best = cs / cn
+        strafeHitOdds = bestCount.toDouble() / ends.size
+        lastStrafeMode = "strafe t=${"%.1f".format(ticks)} odds=${"%.2f".format(strafeHitOdds)} off=${"%.2f".format(best)} w=${"%.1f".format(width)}"
+        return doubleArrayOf(lx * best, lz * best)
     }
 
-    fun leadVelocity(horizon: Double = 7.0): DoubleArray? {
-        if (samples < 4) return null
-        // split into the part along the line to us and the sideways part
-        val rad = smoothVx * lastUx + smoothVz * lastUz
-        val lx = smoothVx - rad * lastUx
-        val lz = smoothVz - rad * lastUz
-        lateralSpeedNow = sqrt(lx * lx + lz * lz)
-        // sideways lead from the run model: they keep going for the rest of an average run, and after that they are
-        // about as likely to be coming back as going on, so that part counts half and backwards
-        var lateral = 1.0
-        if (!standing && strafeRate >= 1.0) {
-            val rem = (avgHold - latRun).coerceAtLeast(0.0)
-            val h = horizon.coerceAtLeast(1.0)
-            val net = if (h <= rem) h else rem - 0.5 * (h - rem)
-            lateral = (net / h).coerceIn(-0.3, 1.0)
+    /** share (0-1) of the ways a strafer could move that the current rod aim would catch; -1 when not strafing */
+    @Volatile var strafeHitOdds = -1.0
+
+    /**
+     * Sideways distance a strafer covers in [ticks]: he keeps this direction for [rem] more ticks, then turns every
+     * [run] ticks. On the ground speed changes by 45% of the gap to full speed each tick (friction keeps 0.546).
+     */
+    private fun playStrafe(rem: Double, run: Double, vmax: Double, ticks: Double): Double {
+        var v = latVel
+        var dir = lastLatSign.toDouble()
+        var left = rem
+        var pos = 0.0
+        var t = 0.0
+        while (t < ticks) {
+            val step = minOf(1.0, ticks - t)
+            v = v * 0.546 + dir * vmax * 0.454
+            pos += v * step
+            t += step
+            left -= 1.0
+            if (left <= 0.0) {
+                dir = -dir
+                left += run
+            }
         }
-        // a bigger adaptive scale is applied by the caller on top of this
-        return doubleArrayOf(rad * lastUx + lx * lateral, rad * lastUz + lz * lateral)
+        return pos
     }
 
     /** extra blocks to the distance it casts from: reach them when they are running, or sitting behind a block */

@@ -550,7 +550,12 @@ interface Rod {
         if (seq != Adaptive.rodSeq) return
         val now = System.currentTimeMillis()
         val err = Mouse.aimError()
-        if (err < aimTolerance()) {
+        // against a strafer: if most of the ways he could move right now dodge this throw, hold it a moment (up to
+        // 150ms past the plan) for a better one: right after he turns his next few ticks are easy to call
+        val odds = OpponentModel.strafeHitOdds
+        if (err < aimTolerance() && odds in 0.0..0.5 && now < deadline + 150) {
+            TimeUtils.setTimeout(fun () { waitForRodAim(seq, deadline, cast) }, 8)
+        } else if (err < aimTolerance()) {
             cast()
         } else if (now >= deadline) {
             // the aim hasn't arrived. close enough: throw. far off (about 1 in 7 throws went out 6+ degrees off): give it
