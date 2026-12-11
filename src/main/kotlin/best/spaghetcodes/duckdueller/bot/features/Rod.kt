@@ -59,7 +59,7 @@ interface Rod {
                     }, RandomUtils.randomIntInRange(60, 80))
 
                     // switch away once the hook connected, or after it has had time to fly
-                    switchAwayWhenDone(seq, castAt + 50, castAt + maxOf(r + 20, flightMs + 70)) {
+                    switchAwayWhenDone(seq, castAt + 50, castAt + maxOf(r + 20, flightMs + 55), doubleArrayOf(Double.MAX_VALUE)) {
                         val held = mc_.thePlayer?.heldItem
                         if (held != null && !held.unlocalizedName.lowercase().contains("bow")) {
                             Inventory.setInvItem("sword")
@@ -147,16 +147,39 @@ interface Rod {
         }
     }
 
-    private fun switchAwayWhenDone(seq: Int, earliest: Long, deadline: Long, done: () -> Unit) {
+    /**
+     * Waits for the hook to connect and then pulls back to the sword. A miss is noticed as early as possible, as soon
+     * as the hook has landed or flown past the opponent, so the next cast can go out right away.
+     * closest[0] is the closest the hook has been to the opponent so far.
+     */
+    private fun switchAwayWhenDone(seq: Int, earliest: Long, deadline: Long, closest: DoubleArray, done: () -> Unit) {
         if (seq != Adaptive.rodSeq) return
         val now = System.currentTimeMillis()
         val hook = mc_.thePlayer?.fishEntity
         val hit = Adaptive.hookConnected || (hook != null && hook.caughtEntity != null)
-        if ((hit && now >= earliest) || now >= deadline) {
+
+        var missed = false
+        if (hook != null && !hit && now >= earliest) {
+            if (hook.isCollided) {
+                missed = true // landed on the ground or in a wall
+            } else {
+                val opp = DuckDueller.bot?.opponent()
+                if (opp != null) {
+                    val d = hook.getDistanceToEntity(opp).toDouble()
+                    if (d < closest[0]) {
+                        closest[0] = d
+                    } else if (d > closest[0] + 0.8) {
+                        missed = true // flew past them
+                    }
+                }
+            }
+        }
+
+        if ((hit && now >= earliest) || missed || now >= deadline) {
             done()
         } else {
             TimeUtils.setTimeout(fun () {
-                switchAwayWhenDone(seq, earliest, deadline, done)
+                switchAwayWhenDone(seq, earliest, deadline, closest, done)
             }, 10)
         }
     }
