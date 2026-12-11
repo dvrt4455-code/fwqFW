@@ -1,62 +1,67 @@
 package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
-import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.TimeUtils
-import net.minecraft.util.BlockPos
-import net.minecraft.util.MathHelper
-import net.minecraft.world.World
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Shared PvP helpers: the "rod first" opener, automatic jumping over one block steps and a bit of shared state
- * for the retreat behaviour.
+ * Shared PvP state and helpers: the "rod hit before melee" gate, the passive low health cycle and automatic
+ * jumping over blocks.
  */
 object Tactics {
 
     // while this is in the future Movement.stopJumping() is ignored, so a step jump can't be cancelled by the bot's own logic
     @Volatile var forceJumpUntil = 0L
 
-    // when the last rod hit landed, used to charge straight in after a rod knockback
+    // when the last rod hit / sword hit landed
     @Volatile var lastRodHit = 0L
+    @Volatile var lastSwordHit = 0L
 
-    // true once the first rod of this fight has been thrown
-    @Volatile var rodOpenerDone = false
+    // ---------- rod hit gate ----------
 
-    // retreat state: currently running away (true) or standing and rod spamming (false)
-    @Volatile var fleeing = false
-    @Volatile var corneredUntil = 0L
+    // when the current gate started, 0 = not active
+    @Volatile var gateSince = 0L
+    private var gateGiveUpUntil = 0L
+    private var wasGate = false
+    @Volatile private var gateReleased = false
+
+    // ---------- passive low health cycle ----------
+
+    const val PHASE_ROD = 0 // get a rod hit in at close range
+    const val PHASE_STRIKE = 1 // go in for a sword hit
+    const val PHASE_BACK = 2 // back away, then rod again
+
+    @Volatile var passiveOn = false
+    @Volatile var passivePhase = PHASE_ROD
+    @Volatile var phaseStart = 0L
 
     private var lastStepJump = 0L
 
     fun reset() {
         forceJumpUntil = 0L
         lastRodHit = 0L
-        rodOpenerDone = false
-        fleeing = false
-        corneredUntil = 0L
+        lastSwordHit = 0L
+        gateSince = 0L
+        gateGiveUpUntil = 0L
+        wasGate = false
+        gateReleased = false
+        passiveOn = false
+        passivePhase = PHASE_ROD
+        phaseStart = 0L
     }
 
-    /**
-     * Whether the bot should throw a rod right now. The first rod of a fight is thrown as early as possible
-     * (everything is much easier to combo when the opponent has been knocked back), after that the bot rods
-     * again whenever it has some distance and isn't in the middle of a combo.
-     */
-    fun shouldRod(distance: Float, combo: Int, opponentCombo: Int, facingAway: Boolean): Boolean {
-        if (Mouse.isUsingProjectile() || Mouse.isUsingPotion() || Mouse.isRunningAway() || Mouse.rClickDown) return false
-        if (combo >= 2) return false
-        if (opponentCombo >= 2 && distance < 4.5f) return false
-
-        val now = System.currentTimeMillis()
-        return if (!rodOpenerDone) {
-            distance in 3.5f..12f
-        } else {
-            distance in 4.5f..10f && !facingAway && now - Adaptive.lastRodCast > 900
-        }
+    fun rodHit() {
+        lastRodHit = System.currentTimeMillis()
     }
+
+    fun swordHit() {
+        lastSwordHit = System.currentTimeMillis()
+    }
+
+    fun recentlyRodHit(): Boolean = System.currentTimeMillis() - lastRodHit < 600
 
     /**
      * True if a hit that was just registered was the fishing rod and not the sword.
@@ -68,60 +73,111 @@ object Tactics {
         return distance >= 3.6f && System.currentTimeMillis() - Adaptive.lastRodCast < 1500
     }
 
-    fun rodHit() {
-        lastRodHit = System.currentTimeMillis()
+    fun setPhase(phase: Int) {
+        passivePhase = phase
+        phaseStart = System.currentTimeMillis()
     }
 
-    fun recentlyRodHit(): Boolean = System.currentTimeMillis() - lastRodHit < 600
-
-    private fun solid(world: World, pos: BlockPos): Boolean {
-        val state = world.getBlockState(pos)
-        return state.block.getCollisionBoundingBox(world, pos, state) != null
-    }
+    // ---------- gate ----------
 
     /**
-     * Call every tick while playing. Jumps when the player is about to walk into a block that is one higher than
-     * the one they are standing on (and there is room to get onto it).
+     * The bot doesn't walk into melee until it has landed a rod hit. While the gate is active it holds a distance
+     * where the rod hits, strafes and rods. It lets go once a rod hit lands, when a sword combo is going, when the
+     * opponent is the one comboing us, and it gives up for a while if the rod just isn't connecting.
+     */
+    fun gateActive(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
+        val on = computeGate(distance, combo, opponentCombo, hasRod)
+        if (wasGate && !on) gateReleased = true
+        wasGate = on
+        return on
+    }
+
+    fun consumeGateReleased(): Boolean {
+        val r = gateReleased
+        gateReleased = false
+        return r
+    }
+
+    private fun computeGate(distance: Float, combo: Int, opponentCombo: Int, hasRod: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        if (!hasRod || now < gateGiveUpUntil) {
+            gateSince = 0L
+            return false
+        }
+        // got the rod hit (or are trading sword hits): time to fight
+        if (now - lastRodHit < 4000 || (combo >= 1 && distance < 5f)) {
+            gateSince = 0L
+            return false
+        }
+        // they are on top of us comboing, hit back instead of backing off
+        if (opponentCombo >= 2 && distance < 3.5f) {
+            gateSince = 0L
+            return false
+        }
+        // too far away to be worth it, just run in
+        if (distance > 16f) {
+            gateSince = 0L
+            return false
+        }
+        if (gateSince == 0L) gateSince = now
+        if (now - gateSince > 9000) {
+            // the rod isn't landing, fight normally for a bit
+            gateGiveUpUntil = now + 6000
+            gateSince = 0L
+            return false
+        }
+        return true
+    }
+
+    // ---------- jumping ----------
+
+    /**
+     * Call every tick while playing. Looks where the player is actually heading (so it also works while strafing)
+     * and jumps when there is something in the way that is taller than a step but low enough to jump onto.
      */
     fun stepJumpTick() {
         val mc = DuckDueller.mc
         val player = mc.thePlayer ?: return
         val world = mc.theWorld ?: return
         if (!player.onGround) return
-        if (!(Movement.forward() || Movement.backward())) return
 
         val now = System.currentTimeMillis()
-        if (now - lastStepJump < 300) return
+        if (now - lastStepJump < 250) return
 
-        // direction we are actually moving in, falling back to the direction we are looking
         var dx = player.posX - player.prevPosX
         var dz = player.posZ - player.prevPosZ
         val speed = sqrt(dx * dx + dz * dz)
-        if (speed > 0.04) {
+        if (speed > 0.03) {
             dx /= speed
             dz /= speed
-        } else {
+        } else if (Movement.forward() || Movement.backward()) {
+            // standing against something while trying to walk: use the look direction
             val yaw = Math.toRadians(player.rotationYaw.toDouble())
             val sign = if (Movement.forward() && !Movement.backward()) 1.0 else -1.0
             dx = -sin(yaw) * sign
             dz = cos(yaw) * sign
+        } else {
+            return
         }
 
-        val feetY = MathHelper.floor_double(player.posY + 0.01)
-        val aheadX = MathHelper.floor_double(player.posX + dx * 0.75)
-        val aheadZ = MathHelper.floor_double(player.posZ + dz * 0.75)
-        val low = BlockPos(aheadX, feetY, aheadZ)
-        val room = !solid(world, low.up()) && !solid(world, low.up(2))
+        val box = player.entityBoundingBox
+        // look further ahead the faster we go, a sprint covers a lot of ground before the jump gets going
+        val ahead = if (speed > 0.2) 0.95 else 0.55
 
-        val blocked = solid(world, low)
-        if (room && (blocked || player.isCollidedHorizontally)) {
-            lastStepJump = now
-            forceJumpUntil = now + 220
-            Movement.startJumping()
-            TimeUtils.setTimeout(fun () {
-                Movement.stopJumping()
-            }, 230)
-        }
+        // anything taller than a normal step (0.6) in the way?
+        val inWay = world.getCollidingBoundingBoxes(player, box.offset(dx * ahead, 0.62, dz * ahead))
+        if (inWay.isEmpty()) return
+
+        // and is there room to get on top of it? (a full jump clears about 1.25 blocks)
+        val room = world.getCollidingBoundingBoxes(player, box.offset(dx * 0.5, 1.0, dz * 0.5))
+        if (!room.isEmpty()) return
+
+        lastStepJump = now
+        forceJumpUntil = now + 230
+        Movement.startJumping()
+        TimeUtils.setTimeout(fun () {
+            Movement.stopJumping()
+        }, 240)
     }
 
 }

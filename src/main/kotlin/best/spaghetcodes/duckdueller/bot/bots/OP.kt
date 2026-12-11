@@ -86,6 +86,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             Movement.startForward()
             return
         }
+        Tactics.swordHit()
         if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
             val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
             if (n.contains("sword")) {
@@ -125,6 +126,11 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
 
             // very low health compared to the opponent: back away, spam the rod, heal
             if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
+                return
+            }
+
+            // don't walk into melee without a rod hit first: hold rod range, strafe and rod until one lands
+            if (rodGateTick(mc.thePlayer, distance, combo, opponentCombo)) {
                 return
             }
 
@@ -196,10 +202,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             }
 
             if (!Mouse.isUsingProjectile() && !Mouse.isRunningAway() && !Mouse.isUsingPotion() && !Mouse.rClickDown && System.currentTimeMillis() - lastGap > 2500) {
-                if (Tactics.shouldRod(distance, combo, opponentCombo, EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
-                    // rod first: knock them back before going in, it makes the combo much easier
-                    useRod()
-                } else if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+                if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                     if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000) {
                         clear = true
                         useBow(distance, fun () {

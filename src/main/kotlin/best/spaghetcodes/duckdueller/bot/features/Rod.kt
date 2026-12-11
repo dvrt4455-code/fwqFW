@@ -2,12 +2,15 @@ package best.spaghetcodes.duckdueller.bot.features
 
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.StateManager
+import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
+import best.spaghetcodes.duckdueller.bot.player.Movement
 import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.Minecraft
+import net.minecraft.entity.player.EntityPlayer
 import kotlin.math.atan
 
 interface Rod {
@@ -30,7 +33,6 @@ interface Rod {
         if (player.fishEntity != null) return // a hook is still out, casting now would reel it in
 
         val seq = Adaptive.nextRodSeq()
-        Tactics.rodOpenerDone = true
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
@@ -72,6 +74,59 @@ interface Rod {
                 }
             }, RandomUtils.randomIntInRange(15, 30))
         }, RandomUtils.randomIntInRange(3, 10))
+    }
+
+    /**
+     * The rod hit gate. The bot doesn't walk into melee before it has landed a rod hit: it holds a distance where
+     * the rod connects, strafes with A and D, steps in or out with W and S only to stay in range, and rods.
+     * Returns true while it is in control, the caller should skip its normal logic then.
+     */
+    fun rodGateTick(player: EntityPlayer, distance: Float, combo: Int, opponentCombo: Int): Boolean {
+        val hasRod = Inventory.countHotbar("rod") > 0
+        if (!Tactics.gateActive(distance, combo, opponentCombo, hasRod)) {
+            if (Tactics.consumeGateReleased()) {
+                Combat.stopRandomStrafe()
+                Movement.clearLeftRight()
+                Movement.stopBackward()
+            }
+            return false
+        }
+
+        Mouse.startTracking()
+        Movement.startSprinting()
+        if (distance > 3.4f) Mouse.stopLeftAC()
+
+        val range = Adaptive.rodRange()
+        // how eagerly it closes in: pressing W until it is at range, or hanging back and letting A/D do the work
+        val closeIn = if (Adaptive.rodPressure()) range else range + 1.5f
+        if (distance > closeIn) {
+            Movement.stopBackward()
+            Movement.startForward()
+        } else if (distance < range - 1.2f) {
+            Movement.stopForward()
+            Movement.startBackward()
+        } else {
+            Movement.stopForward()
+            Movement.stopBackward()
+        }
+
+        if (distance < range + 4f) {
+            Combat.startRandomStrafe(250, 700)
+        } else {
+            Combat.stopRandomStrafe()
+        }
+
+        if (distance > range + 4f && !Mouse.isUsingProjectile()) {
+            Movement.startJumping()
+        } else {
+            Movement.stopJumping()
+        }
+
+        val now = System.currentTimeMillis()
+        if (distance in 1.8f..11f && now - Adaptive.lastRodCast > 100 && !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+            useRod()
+        }
+        return true
     }
 
     /**

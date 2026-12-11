@@ -4,25 +4,23 @@ import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
 import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.bot.player.Movement
-import best.spaghetcodes.duckdueller.utils.WorldUtils
 import net.minecraft.entity.player.EntityPlayer
-import net.minecraft.init.Blocks
 
 /**
- * Low health behaviour. When health is far below the opponent's the bot gets away from them:
- *  - opponent close: face them, back off, strafe and spam the rod to knock them away
- *  - enough distance: turn around and sprint (jumping) away, then eat a golden apple once there is room
+ * Low health behaviour: play passive. The bot never runs away, it works in a cycle instead:
+ *  1. ROD:    hold a close rod range, strafe and rod until a rod hit lands
+ *  2. STRIKE: step in and land one sword hit while they are knocked back
+ *  3. BACK:   back away while still facing them, then go back to 1
  */
 interface Retreat : Rod, Gap {
 
     /**
-     * Call every tick. Returns true while retreat mode is in control, the caller should skip its normal logic then.
+     * Call every tick. Returns true while passive mode is in control, the caller should skip its normal logic then.
      */
     fun retreatTick(player: EntityPlayer, opponent: EntityPlayer, distance: Float): Boolean {
         if (!Adaptive.shouldRetreat(player, opponent)) {
             if (Adaptive.consumeRetreatEnded()) {
-                Tactics.fleeing = false
-                Mouse.setRunningAway(false)
+                Tactics.passiveOn = false
                 Movement.stopBackward()
                 Combat.stopRandomStrafe()
                 Movement.clearLeftRight()
@@ -31,79 +29,83 @@ interface Retreat : Rod, Gap {
         }
 
         val hasRod = Inventory.countHotbar("rod") > 0
-        val gaps = Inventory.countHotbar("gold")
-        if (!hasRod && gaps == 0) {
-            return false // nothing to retreat with, just keep fighting
+        if (!hasRod) {
+            return false // nothing to play passive with, just keep fighting
         }
 
         val now = System.currentTimeMillis()
+        if (!Tactics.passiveOn) {
+            Tactics.passiveOn = true
+            Tactics.setPhase(Tactics.PHASE_ROD)
+        }
+
         Mouse.startTracking()
-
-        val eating = now - lastGap < 2300
-
-        // a wall or an edge ahead means running is a bad idea for a moment
-        if (Tactics.fleeing && !eating) {
-            if (WorldUtils.blockInFront(player, 3f, 1.5f) != Blocks.air || WorldUtils.airInFront(player, 5f)) {
-                Tactics.corneredUntil = now + 1200
-            }
-        }
-        val cornered = now < Tactics.corneredUntil
-
-        // hysteresis: start running once there is some distance, go back to rod spamming when they catch up
-        if (cornered) {
-            Tactics.fleeing = false
-        } else if (!Tactics.fleeing && distance >= 6.5f) {
-            Tactics.fleeing = true
-        } else if (Tactics.fleeing && distance <= 3.5f && !eating) {
-            Tactics.fleeing = false
-        }
-
-        if (Tactics.fleeing) {
-            // turn around and run away, sprinting
-            Mouse.setUsingProjectile(false)
-            if (!Mouse.isRunningAway()) Mouse.setRunningAway(true) // setting it resets the locked run direction
-            Mouse.stopLeftAC()
-            Combat.stopRandomStrafe()
-            Movement.clearLeftRight()
-            Movement.stopBackward()
-            Movement.startForward()
-            Movement.startSprinting()
-
-            if (eating || Mouse.rClickDown) {
-                Movement.stopJumping()
-                return true
-            }
-            Movement.startJumping()
-
-            // eat once there is enough room
-            if (gaps > 0 && distance > 8f && now - lastGap > 3500) {
-                useGap(distance, false, true)
-            }
-            return true
-        }
-
-        // too close to run: face them, back off, strafe and keep them away with the rod
-        if (Mouse.isRunningAway() && !eating) Mouse.setRunningAway(false)
-        Movement.stopForward()
+        Movement.startSprinting()
         Movement.stopJumping()
-        Movement.startBackward()
-        Combat.startRandomStrafe(300, 900)
 
-        // busy eating or casting, keep backing away
-        if (eating || Mouse.isUsingProjectile() || Mouse.rClickDown) {
-            return true
-        }
+        when (Tactics.passivePhase) {
+            Tactics.PHASE_ROD -> {
+                if (Tactics.lastRodHit > Tactics.phaseStart) {
+                    Tactics.setPhase(Tactics.PHASE_STRIKE) // got the rod hit, now the sword hit
+                } else if (now - Tactics.phaseStart > 3000) {
+                    Tactics.setPhase(Tactics.PHASE_STRIKE) // rod isn't connecting, just go for it
+                } else {
+                    Mouse.stopLeftAC()
+                    holdRodRange(distance)
+                    Combat.startRandomStrafe(250, 650)
 
-        // heal when there is some space and nothing better to do
-        if (gaps > 0 && distance > 5.5f && now - lastGap > 3500 && !hasRod) {
-            useGap(distance, false, false)
-            return true
-        }
-
-        if (hasRod && distance in 1.2f..14f && now - Adaptive.lastRodCast > 120) {
-            useRod()
+                    // heal if there is plenty of room
+                    val eating = now - lastGap < 2300
+                    if (!eating && Inventory.countHotbar("gold") > 0 && distance > 8f && now - lastGap > 3500) {
+                        useGap(distance, false, true)
+                    } else if (!eating && distance in 1.5f..11f && now - Adaptive.lastRodCast > 100 &&
+                        !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+                        useRod()
+                    }
+                }
+            }
+            Tactics.PHASE_STRIKE -> {
+                if (Tactics.lastSwordHit > Tactics.phaseStart || now - Tactics.phaseStart > 1500) {
+                    Tactics.setPhase(Tactics.PHASE_BACK)
+                } else {
+                    Combat.stopRandomStrafe()
+                    Movement.stopBackward()
+                    Movement.startForward()
+                    if (!Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+                        val held = player.heldItem
+                        if (held == null || !held.unlocalizedName.lowercase().contains("sword")) {
+                            Inventory.setInvItem("sword")
+                        }
+                        if (distance < 4.5f) Mouse.startLeftAC()
+                    }
+                }
+            }
+            else -> { // PHASE_BACK
+                Mouse.stopLeftAC()
+                if (distance >= 4.2f || now - Tactics.phaseStart > 600) {
+                    Tactics.setPhase(Tactics.PHASE_ROD)
+                } else {
+                    Movement.stopForward()
+                    Movement.startBackward()
+                    Combat.startRandomStrafe(250, 600)
+                }
+            }
         }
         return true
+    }
+
+    private fun holdRodRange(distance: Float) {
+        val range = Adaptive.rodRange().coerceAtMost(4.5f)
+        if (distance > range + 1.0f) {
+            Movement.stopBackward()
+            Movement.startForward()
+        } else if (distance < range - 1.0f) {
+            Movement.stopForward()
+            Movement.startBackward()
+        } else {
+            Movement.stopForward()
+            Movement.stopBackward()
+        }
     }
 
 }

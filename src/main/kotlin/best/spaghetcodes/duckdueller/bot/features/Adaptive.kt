@@ -27,6 +27,8 @@ object Adaptive {
 
     private val strafeMults = doubleArrayOf(0.6, 1.0, 1.6, 2.2)
     private val leadScales = doubleArrayOf(0.4, 0.7, 1.0)
+    private val rodRanges = doubleArrayOf(3.5, 4.5, 6.0) // distance the bot tries to hold while rodding
+    private const val PRESSURE_ARMS = 2 // 0 = hang back and strafe, 1 = keep pressing W until in range
     private const val PRIOR_WEIGHT = 3.0
     private const val EPSILON = 0.2
     private const val SEGMENT_TICKS = 100
@@ -59,6 +61,8 @@ object Adaptive {
     private var fightTaken = 0.0
     private var strafeArm = 1
     private var leadArm = 1
+    private var rangeArm = 1
+    private var pressureArm = 1
 
     private var castTicks = -1
     private var castHit = false
@@ -74,6 +78,20 @@ object Adaptive {
 
     @Synchronized
     fun isRetreating(): Boolean = retreating
+
+    /**
+     * The distance the bot tries to hold while it is getting its rod hit in
+     */
+    fun rodRange(): Float {
+        return if (enabled() && inFight) rodRanges[rangeArm].toFloat() else 4.5f
+    }
+
+    /**
+     * Whether the bot keeps pressing W while closing in for the rod hit, or hangs back and strafes
+     */
+    fun rodPressure(): Boolean {
+        return if (enabled() && inFight) pressureArm == 1 else true
+    }
 
     /**
      * Multiplier applied to the strafe hold times
@@ -127,15 +145,15 @@ object Adaptive {
         val opp = effectiveHp(opponent)
 
         if (!retreating) {
-            if (me <= 8.0 && me < opp * 0.55 && opp - me >= 4.0) {
+            if (me <= 14.0 && opp - me >= 3.0) {
                 retreating = true
-                ChatUtils.info("Low health, backing off to heal")
+                ChatUtils.info("Lower health than the opponent, playing passive")
             }
         } else {
-            if (me >= 13.0 || me >= opp * 0.85) {
+            if (me >= 17.0 || me >= opp - 0.5) {
                 retreating = false
                 retreatEnded = true
-                ChatUtils.info("Health recovered, back to fighting")
+                ChatUtils.info("Health is even again, back to normal")
             }
         }
         return retreating
@@ -211,11 +229,19 @@ object Adaptive {
             if (hook != null && hook.caughtEntity != null) castHit = true
             if (castTicks > 1 && opponent.hurtTime > prevHurt) castHit = true
             prevHurt = opponent.hurtTime
-            if (castHit) hookConnected = true
+            if (castHit) {
+                if (!hookConnected) Tactics.rodHit() // tells the rod hit gate and the passive cycle
+                hookConnected = true
+            }
             if (castHit || castTicks >= 18) {
-                record("lN", "lH", leadArm, if (castHit) 1.0 else 0.0)
+                val reward = if (castHit) 1.0 else 0.0
+                record("lN", "lH", leadArm, reward)
+                record("gN", "gS", rangeArm, reward)
+                record("pN", "pS", pressureArm, reward)
                 castTicks = -1
                 leadArm = pick("lN", "lH", leadScales.size, 0.5)
+                rangeArm = pick("gN", "gS", rodRanges.size, 0.5)
+                pressureArm = pick("pN", "pS", PRESSURE_ARMS, 0.5)
             }
         }
     }
@@ -237,7 +263,9 @@ object Adaptive {
         flips = 0
         strafeArm = pick("sN", "sS", strafeMults.size, 0.0)
         leadArm = pick("lN", "lH", leadScales.size, 0.5)
-        ChatUtils.info("Adaptive: strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}")
+        rangeArm = pick("gN", "gS", rodRanges.size, 0.5)
+        pressureArm = pick("pN", "pS", PRESSURE_ARMS, 0.5)
+        ChatUtils.info("Adaptive: strafe x${strafeMults[strafeArm]}, rod lead x${leadScales[leadArm]}, rod range ${rodRanges[rangeArm]}, ${if (pressureArm == 1) "pressing" else "hanging back"}")
     }
 
     private fun endFight() {
@@ -260,7 +288,11 @@ object Adaptive {
                 "sN" to DoubleArray(strafeMults.size),
                 "sS" to DoubleArray(strafeMults.size),
                 "lN" to DoubleArray(leadScales.size),
-                "lH" to DoubleArray(leadScales.size)
+                "lH" to DoubleArray(leadScales.size),
+                "gN" to DoubleArray(rodRanges.size),
+                "gS" to DoubleArray(rodRanges.size),
+                "pN" to DoubleArray(PRESSURE_ARMS),
+                "pS" to DoubleArray(PRESSURE_ARMS)
             )
         }
     }
@@ -303,7 +335,20 @@ object Adaptive {
 
     private fun valid(v: HashMap<String, DoubleArray>): Boolean {
         return v["sN"]?.size == strafeMults.size && v["sS"]?.size == strafeMults.size &&
-                v["lN"]?.size == leadScales.size && v["lH"]?.size == leadScales.size
+                v["lN"]?.size == leadScales.size && v["lH"]?.size == leadScales.size &&
+                v["gN"]?.size == rodRanges.size && v["gS"]?.size == rodRanges.size &&
+                v["pN"]?.size == PRESSURE_ARMS && v["pS"]?.size == PRESSURE_ARMS
+    }
+
+    /**
+     * Profiles saved by an older version don't have the newer learning tables, add empty ones so what was
+     * already learned about strafing and the rod lead isn't thrown away
+     */
+    private fun fillMissing(v: HashMap<String, DoubleArray>) {
+        if (v["gN"] == null) v["gN"] = DoubleArray(rodRanges.size)
+        if (v["gS"] == null) v["gS"] = DoubleArray(rodRanges.size)
+        if (v["pN"] == null) v["pN"] = DoubleArray(PRESSURE_ARMS)
+        if (v["pS"] == null) v["pS"] = DoubleArray(PRESSURE_ARMS)
     }
 
     private fun loadIfNeeded() {
@@ -316,6 +361,7 @@ object Adaptive {
                 val data: HashMap<String, HashMap<String, DoubleArray>>? = Gson().fromJson(f.readText(), type)
                 if (data != null) {
                     for ((k, v) in data) {
+                        fillMissing(v)
                         if (valid(v)) profiles[k] = v
                     }
                 }

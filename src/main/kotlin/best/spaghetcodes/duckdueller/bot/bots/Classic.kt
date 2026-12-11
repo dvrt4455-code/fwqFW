@@ -67,6 +67,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
             Movement.startForward()
             return
         }
+        Tactics.swordHit()
         if (distance < 3) {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
@@ -109,6 +110,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
 
             // very low health compared to the opponent: back away, spam the rod, heal
             if (retreatTick(mc.thePlayer, opponent()!!, distance)) {
+                return
+            }
+
+            // don't walk into melee without a rod hit first: hold rod range, strafe and rod until one lands
+            if (rodGateTick(mc.thePlayer, distance, combo, opponentCombo)) {
                 return
             }
 
@@ -156,11 +162,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, Retreat, MovePrio
                 Inventory.setInvItem("sword")
                 Mouse.rClickUp()
                 Mouse.startLeftAC()
-            }
-
-            // rod first: knock them back before going in, it makes the combo much easier
-            if (Tactics.shouldRod(distance, combo, opponentCombo, EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
-                useRod()
             }
 
             if (combo >= 3 && distance >= 3.2 && mc.thePlayer.onGround) {

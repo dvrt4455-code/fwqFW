@@ -171,8 +171,8 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
-        name = "Low HP Retreat",
-        description = "When health is far below the opponent's, back away, spam the rod and eat a golden apple.",
+        name = "Low HP Passive Mode",
+        description = "When health is below the opponent's, play passive: rod hit, one sword hit, back away, rod again.",
         category = "Combat",
     )
     var lowHpRetreat = true
