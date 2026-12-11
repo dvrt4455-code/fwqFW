@@ -141,6 +141,9 @@ interface Rod {
         val d = EntityUtils.getDistanceNoY(me, opp)
         // fight (don't cast) only when the rod gate has let go, they are comboing us, or they are right on top of us.
         // being in sword range alone is not a reason: the gate rods there on purpose
+        // passive mode (low health) casts without the gate: there, being close is the point (a close rod hit), so only
+        // being comboed stops a cast. checking the gate there aborted every cast and flickered rod/sword all match
+        if (Tactics.passiveOn) return Tactics.underAttack(d)
         return Tactics.gateSince == 0L || Tactics.underAttack(d) || Tactics.inMelee
     }
 

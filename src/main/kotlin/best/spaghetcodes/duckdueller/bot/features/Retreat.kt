@@ -59,7 +59,7 @@ interface Retreat : Rod, Gap {
                     if (!eating && Inventory.countHotbar("gold") > 0 && distance > 8f && now - lastGap > 3500) {
                         useGap(distance, false, true)
                     } else if (!eating && distance in 1.5f..11f && now - Adaptive.lastRodCast > 100 &&
-                        !Mouse.isUsingProjectile() && !Mouse.rClickDown) {
+                        !Mouse.isUsingProjectile() && !Mouse.rClickDown && now >= Tactics.meleeLockUntil) {
                         useRod()
                     }
                 }
