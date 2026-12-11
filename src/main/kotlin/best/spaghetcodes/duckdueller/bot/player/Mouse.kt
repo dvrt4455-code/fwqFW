@@ -78,6 +78,12 @@ object Mouse {
     private val stiffness = 20.0f // how hard the aim pulls toward the target (per second)
     private val accelTime = 12.0f // max acceleration as a multiple of max speed (per second)
     private val speedBoost = 2.4f // multiplier on the configured look speeds
+    // melee: lock straight onto their hitbox every frame, fast and tight (set every tick, read every frame)
+    @Volatile private var meleeLock = false
+    private val meleeMaxH = 1100f   // degrees per second
+    private val meleeMaxV = 700f
+    private val meleeStiffness = 45f
+    private val meleeAccel = 30f
     private val rodSpeedBoost = 2.2f // rod aim: quick, but at a speed a hand moves at (4x used to snap)
 
     // set every tick by the rod gate while the bot is rodding: aim at the hook's solution all the time (pitched up
@@ -423,6 +429,8 @@ object Mouse {
             val opponent = DuckDueller.bot?.opponent()!!
             var rotations = EntityUtils.getRotations(player, opponent, false)
 
+            meleeLock = !rodAiming && !rodPreAim && !_usingProjectile && !_runningAway && !_usingPotion &&
+                    EntityUtils.getDistanceNoY(player, opponent) < 7f
             val bowing = _usingProjectile && !rodAiming && !_usingPotion && !_runningAway &&
                     player.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true
             if (bowing) {
@@ -475,14 +483,14 @@ object Mouse {
 
                 // slow, low-amplitude drift in the aim point so tracking wanders around the target
                 // instead of locking on perfectly. kept tiny while aiming a projectile.
-                val driftScale = if (rodAiming || _usingProjectile) 0.08f else 0.7f
+                val driftScale = if (rodAiming || _usingProjectile) 0.08f else if (meleeLock) 0f else 0.7f
                 val t = System.currentTimeMillis() / 1000.0
                 val driftYaw = (sin(t * 1.7 + aimPhase) * 0.8 + sin(t * 3.1 + aimPhase * 2) * 0.25).toFloat() * driftScale
                 val driftPitch = (cos(t * 1.3 + aimPhase) * 0.45).toFloat() * driftScale
 
                 // bow: the random aim noise is still there while drawing, but fades out before the release
                 val bowing = _usingProjectile && !rodAiming && !_usingPotion
-                val noiseScale = if (bowing) bowSteadiness() else 1f
+                val noiseScale = if (bowing) bowSteadiness() else if (meleeLock) 0f else 1f
                 val newYaw = rotations[0] + noiseYaw * noiseScale + driftYaw
                 val newPitch = (rotations[1] + noisePitch * noiseScale + driftPitch).coerceIn(-90f, 90f)
 
@@ -529,7 +537,28 @@ object Mouse {
             }
         } else {
             hasTarget = false
+            meleeLock = false
         }
+    }
+
+    /**
+     * Melee aim point, worked out fresh every frame: from our eyes (where the game casts the attack ray from this
+     * frame) to the middle of their hitbox as it is this tick (the box the ray is tested against), at our eye height
+     * clamped into their body. The middle leaves the most room either side when they strafe.
+     */
+    private fun meleeGoal(player: EntityPlayer, opp: Entity, partial: Float): FloatArray {
+        val eye = player.getPositionEyes(partial)
+        val box = opp.entityBoundingBox
+        val cx = (box.minX + box.maxX) / 2.0
+        val cz = (box.minZ + box.maxZ) / 2.0
+        val cy = eye.yCoord.coerceIn(box.minY + 0.25, box.maxY - 0.2)
+        val dx = cx - eye.xCoord
+        val dy = cy - eye.yCoord
+        val dz = cz - eye.zCoord
+        val h = sqrt(dx * dx + dz * dz).coerceAtLeast(0.05)
+        val yaw = (atan2(dz, dx) * 180.0 / Math.PI - 90.0).toFloat()
+        val pitch = (-(atan2(dy, h) * 180.0 / Math.PI)).toFloat()
+        return floatArrayOf(player.rotationYaw + MathHelper.wrapAngleTo180_float(yaw - player.rotationYaw), pitch.coerceIn(-90f, 90f))
     }
 
     /**
@@ -552,6 +581,27 @@ object Mouse {
             return
         }
         if (dt <= 0f || dt > 0.1f) return // first frame after a pause or a lag spike
+
+        val opp = DuckDueller.bot?.opponent()
+        if (meleeLock && opp != null) {
+            // melee: no easing, no noise. pull hard onto the hitbox every frame, as fast as it moves
+            val g = meleeGoal(player, opp, ev.renderTickTime)
+            targetYaw = g[0]
+            targetPitch = g[1]
+            val errYaw = MathHelper.wrapAngleTo180_float(g[0] - player.rotationYaw)
+            val errPitch = g[1] - player.rotationPitch
+            val wantYawVel = (errYaw * meleeStiffness).coerceIn(-meleeMaxH, meleeMaxH)
+            val wantPitchVel = (errPitch * meleeStiffness).coerceIn(-meleeMaxV, meleeMaxV)
+            yawVel = approach(yawVel, wantYawVel, meleeMaxH * meleeAccel * dt)
+            pitchVel = approach(pitchVel, wantPitchVel, meleeMaxV * meleeAccel * dt)
+            var sy = yawVel * dt
+            var sp = pitchVel * dt
+            if (sy * errYaw > 0f && abs(sy) > abs(errYaw)) sy = errYaw
+            if (sp * errPitch > 0f && abs(sp) > abs(errPitch)) sp = errPitch
+            smValid = false
+            player.setAngles(sy / 0.15f, -sp / 0.15f)
+            return
+        }
 
         // the target was last updated up to a tick ago, move it forward by how far it has probably travelled since
         val sinceTick = ((now - lastTargetNs) / 1_000_000_000.0f).coerceIn(0f, 0.08f)
