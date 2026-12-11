@@ -1,7 +1,6 @@
 package best.spaghetcodes.duckdueller.bot.player
 
 import best.spaghetcodes.duckdueller.DuckDueller
-import best.spaghetcodes.duckdueller.bot.features.Tactics
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.settings.KeyBinding
@@ -16,7 +15,6 @@ object Movement {
     private var sneaking = false
 
     fun startForward() {
-        if (Tactics.tapping()) return // a W / S tap is on: W stays up for those few ticks
         if (DuckDueller.bot?.toggled() == true) { // need to do this because the type is Boolean? so it could be null
             forward = true
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, true)
@@ -24,7 +22,6 @@ object Movement {
     }
 
     fun stopForward() {
-        if (System.currentTimeMillis() < best.spaghetcodes.duckdueller.bot.features.Tactics.forceForwardUntil) return
         if (DuckDueller.bot?.toggled() == true) {
             forward = false
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, false)
@@ -32,13 +29,6 @@ object Movement {
     }
 
     fun startBackward() {
-        // never walk backwards in a sword fight: S can't sprint, so we hit without sprint knockback, take theirs in
-        // full, and they out-reach us as we drift back. in an exchange the answer is W, sprint and hit
-        // nothing behind us to back into (wall, drop, border): no S, the strafe takes us out sideways instead
-        if (Tactics.backBlocked()) {
-            if (backward) stopBackward()
-            return
-        }
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindBack.keyCode, true)
@@ -88,8 +78,6 @@ object Movement {
     }
 
     fun stopJumping() {
-        // a step jump is in progress, don't let the bot's normal logic cancel it halfway
-        if (System.currentTimeMillis() < Tactics.forceJumpUntil) return
         if (DuckDueller.bot?.toggled() == true) {
             jumping = false
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindJump.keyCode, false)

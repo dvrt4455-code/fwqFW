@@ -22,7 +22,7 @@ interface Potion {
                     Mouse.setUsingPotion(true)
 
                     TimeUtils.setTimeout(fun () {
-                        val r = RandomUtils.randomIntInRange(70, 90)
+                        val r = RandomUtils.randomIntInRange(80, 120)
                         Mouse.rClick(r)
 
                         TimeUtils.setTimeout(fun () {
@@ -32,11 +32,11 @@ interface Potion {
 
                                 TimeUtils.setTimeout(fun() {
                                     Mouse.setRunningAway(false)
-                                }, RandomUtils.randomIntInRange(250, 400))
-                            }, RandomUtils.randomIntInRange(40, 70))
-                        }, r + RandomUtils.randomIntInRange(40, 70))
-                    }, RandomUtils.randomIntInRange(50, 100))
-                }, RandomUtils.randomIntInRange(20, 50))
+                                }, RandomUtils.randomIntInRange(500, 700))
+                            }, RandomUtils.randomIntInRange(80, 120))
+                        }, r + RandomUtils.randomIntInRange(80, 120))
+                    }, RandomUtils.randomIntInRange(100, 200))
+                }, RandomUtils.randomIntInRange(50, 100))
             }
         }
 
@@ -45,7 +45,7 @@ interface Potion {
             Mouse.setRunningAway(true)
             TimeUtils.setTimeout(fun() {
                 pot(damage)
-            }, RandomUtils.randomIntInRange(150, 250))
+            }, RandomUtils.randomIntInRange(300, 500))
         } else {
             pot(damage)
         }

@@ -1,9 +1,7 @@
 package best.spaghetcodes.duckdueller.bot.bots
 
 import best.spaghetcodes.duckdueller.DuckDueller
-import best.spaghetcodes.duckdueller.bot.features.Retreat
 import best.spaghetcodes.duckdueller.bot.BotBase
-import best.spaghetcodes.duckdueller.bot.DebugLog
 import best.spaghetcodes.duckdueller.bot.StateManager
 import best.spaghetcodes.duckdueller.bot.features.*
 import best.spaghetcodes.duckdueller.bot.player.Combat
@@ -16,7 +14,7 @@ import net.minecraft.util.Vec3
 import java.util.Random
 import kotlin.math.floor
 
-class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Potion, Gap {
+class OP : BotBase("/play duels_op_duel"), Bow, Rod, MovePriority, Potion, Gap {
 
     override fun getName(): String {
         return "OP"
@@ -52,6 +50,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
     override fun onGameStart() {
         Movement.startSprinting()
         Movement.startForward()
+        TimeUtils.setTimeout(Movement::startJumping, RandomUtils.randomIntInRange(400, 1200))
     }
 
     override fun onGameEnd() {
@@ -78,22 +77,25 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
-        if (Tactics.isRodHit(distance)) {
-            // a rod hit isn't a combo hit, and there's no waiting: charge in while they are knocked back
-            combo--
-            Tactics.rodHit(EntityUtils.getDistanceNoY(mc.thePlayer, opponent())) // where it landed decides if it's worth going in
-            tapping = false
-            Movement.startForward()
-            return
-        }
-        Tactics.swordHit()
         if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
             val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
-            if (n.contains("sword")) {
+            if (n.contains("rod")) { // wait after hitting with the rod
+                Combat.wTap(300)
+                tapping = true
+                combo--
+                TimeUtils.setTimeout(fun () {
+                    tapping = false
+                }, 300)
+            } else if (n.contains("sword")) {
                 if (distance < 2) {
-                    if (DuckDueller.config?.blockHit != true) Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
+                    Mouse.rClick(RandomUtils.randomIntInRange(60, 90)) // otherwise just blockhit
+                } else {
+                    Combat.wTap(100)
+                    tapping = true
+                    TimeUtils.setTimeout(fun () {
+                        tapping = false
+                    }, 100)
                 }
-                // no sprint resets (W-taps) after hits: removed on purpose
             }
         }
     }
@@ -119,42 +121,6 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 Mouse.stopTracking()
             }
 
-            // dodge arrows while the opponent has a bow drawn
-            if (Tactics.dodgeTick(opponent()!!, distance)) {
-                return
-            }
-
-            // very low health compared to the opponent: back away, spam the rod, heal
-            // finishing arrow: far off and nearly dead, shoot instead of chasing. checked before the rod logic and the
-            // low health mode, which both take over the whole tick (it never got here behind them)
-            if (Tactics.finishWithBow(opponent()!!, distance) && !Mouse.isUsingProjectile() && !Mouse.rClickDown &&
-                Inventory.countHotbar("bow") > 0 && Inventory.countAll("arrow") > 0) {
-                DebugLog.event("finishing arrow at ${"%.1f".format(distance)}")
-                useBow(distance, fun () { shotsFired++ })
-                return
-            }
-            if (Mouse.isUsingProjectile() && distance > 6f && mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
-                // a draw is in progress: keep still-ish and let it finish (strafing only, no rod logic interfering)
-                Mouse.startTracking()
-                Movement.stopForward()
-                Combat.startRandomStrafe(200, 500)
-                return
-            }
-
-            // long range arrows while rodding (far out, they aren't coming at us)
-            if (best.spaghetcodes.duckdueller.bot.features.Brain.rodding() && distance in 18f..28f && shotsFired < maxArrows &&
-                !Mouse.isUsingProjectile() && !Mouse.rClickDown && Tactics.bowAllowed(distance) &&
-                Inventory.countHotbar("bow") > 0 && Inventory.countAll("arrow") > 0) {
-                useBow(distance, fun () { shotsFired++ })
-                return
-            }
-
-            // ONE decision per tick (Brain) and the rod / sword / movement that carries it out. only when there is no
-            // rod at all does the plain sword code below run
-            if (planTick(mc.thePlayer, distance, combo, opponentCombo)) {
-                return
-            }
-
             if (distance < (DuckDueller.config?.maxDistanceAttack ?: 10)) {
                 if (mc.thePlayer.heldItem != null && mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword")) {
                     Mouse.startLeftAC()
@@ -163,8 +129,17 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                 Mouse.stopLeftAC()
             }
 
-            // jumping kept to a minimum (obstacles, fire, the timed crit jump on a real opening)
-            if (!Mouse.isRunningAway()) Movement.stopJumping()
+            if (distance > 8.8) {
+                if (opponent() != null && opponent()!!.heldItem != null && opponent()!!.heldItem.unlocalizedName.lowercase().contains("bow")) {
+                    if (!Mouse.isRunningAway()) {
+                        Movement.stopJumping()
+                    }
+                } else {
+                    Movement.startJumping()
+                }
+            } else {
+                Movement.stopJumping()
+            }
 
             val movePriority = arrayListOf(0, 0)
             var clear = false
@@ -214,8 +189,10 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
             }
 
             if (!Mouse.isUsingProjectile() && !Mouse.isRunningAway() && !Mouse.isUsingPotion() && !Mouse.rClickDown && System.currentTimeMillis() - lastGap > 2500) {
-                if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
-                    if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000 && Tactics.bowAllowed(distance)) {
+                if ((distance in 5.7..6.5 || distance in 9.0..9.5) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+                    useRod()
+                } else if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+                    if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000) {
                         clear = true
                         useBow(distance, fun () {
                             shotsFired++
@@ -244,7 +221,7 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
                                 movePriority[1] += 4
                             }
                         } else {
-                            if (distance in 8f..15f) {
+                            if (distance in 15f..8f) {
                                 randomStrafe = true
                             } else {
                                 randomStrafe = false
@@ -287,10 +264,6 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, Retreat, MovePriority, Poti
 
             if (WorldUtils.blockInPath(mc.thePlayer, RandomUtils.randomIntInRange(3, 7), 1f) == Blocks.fire) {
                 Movement.singleJump(RandomUtils.randomIntInRange(200, 400))
-            }
-
-            if (Tactics.recentlyRodHit()) {
-                clear = true // charge straight in after a rod hit instead of strafing
             }
 
             handle(clear, randomStrafe, movePriority)

@@ -121,7 +121,7 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
             var randomStrafe = false
 
             if (!EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
-                if (distance in 8f..15f) {
+                if (distance in 15f..8f) {
                     randomStrafe = true
                 } else {
                     if (distance in 4f..8f) {

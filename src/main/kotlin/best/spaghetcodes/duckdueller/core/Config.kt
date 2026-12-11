@@ -25,14 +25,6 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val currentBot = 0
 
     @Property(
-        type = PropertyType.SWITCH,
-        name = "Show Stats Counter",
-        description = "Show the bot's wins and losses (this session and all time) in the top left of the screen.",
-        category = "General",
-    )
-    var showStatsHud = true
-
-    @Property(
         type = PropertyType.TEXT,
         name = "API Key",
         description = "This account's API key, can also be set using \"/api new\".",
@@ -148,30 +140,6 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val lookRand = 0.3f
 
     @Property(
-        type = PropertyType.SWITCH,
-        name = "Humanized Bow",
-        description = "A slight hand tremor and aim noise while drawing the bow, faded out before the arrow is released.",
-        category = "Combat",
-    )
-    var humanizedBow = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Jump Reset",
-        description = "Jump the moment knockback lands to take less of it. Turn off to test if it causes lag backs.",
-        category = "Combat",
-    )
-    var jumpReset = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Auto Click",
-        description = "The bot swings the sword by itself. Also toggled in game with the Toggle Auto Click key (default: ').",
-        category = "Combat",
-    )
-    var autoClick = true
-
-    @Property(
         type = PropertyType.NUMBER,
         name = "Max Look Distance",
         description = "How close the opponent has to be before the bot starts tracking them",
@@ -192,46 +160,6 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         increment = 1
     )
     val maxDistanceAttack = 5
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Fast Rod Spam",
-        description = "Keep the rod in hand and drop the hook by flicking to the sword slot and back instead of fully switching between casts. Much faster.",
-        category = "Combat",
-    )
-    var fastRod = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Block Hit",
-        description = "Hold right click with the sword in melee range so hits against the bot do less damage while it keeps swinging.",
-        category = "Combat",
-    )
-    var blockHit = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Debug Log",
-        description = "Write a per-tick log of what the bot decided to config/duckdueller-debug/ (the last 8 matches are kept). Send a log to get a problem fixed.",
-        category = "General",
-    )
-    var debugLog = true
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Adaptive Learning",
-        description = "Experimental: the bot tunes itself from fights and losses. Off = fixed, predictable settings (recommended).",
-        category = "Combat",
-    )
-    var adaptiveLearning = false
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Low HP Passive Mode",
-        description = "When health is below the opponent's, play passive: rod hit, one sword hit, back away, rod again.",
-        category = "Combat",
-    )
-    var lowHpRetreat = true
 
     /*
         Auto GG

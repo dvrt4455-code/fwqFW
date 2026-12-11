@@ -12,7 +12,7 @@ interface MovePriority {
             Movement.clearLeftRight()
         } else {
             if (randomStrafe) {
-                Combat.startRandomStrafe(350, 1200)
+                Combat.startRandomStrafe(1000, 2000)
             } else {
                 Combat.stopRandomStrafe()
                 if (movePriority[0] > movePriority[1]) {
@@ -22,14 +22,10 @@ interface MovePriority {
                     Movement.stopLeft()
                     Movement.startRight()
                 } else {
-                    // no preference: only pick a side if we aren't already strafing. this runs every tick,
-                    // so re-rolling each time made the bot flip sides constantly and hold A+D together
-                    if (!Movement.left() && !Movement.right()) {
-                        if (RandomUtils.randomBool()) {
-                            Movement.startLeft()
-                        } else {
-                            Movement.startRight()
-                        }
+                    if (RandomUtils.randomBool()) {
+                        Movement.startLeft()
+                    } else {
+                        Movement.startRight()
                     }
                 }
             }

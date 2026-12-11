@@ -8,7 +8,6 @@ import best.spaghetcodes.duckdueller.bot.player.Mouse
 import best.spaghetcodes.duckdueller.commands.ConfigCommand
 import best.spaghetcodes.duckdueller.core.Config
 import best.spaghetcodes.duckdueller.core.KeyBindings
-import best.spaghetcodes.duckdueller.core.StatsHud
 import best.spaghetcodes.duckdueller.events.packet.PacketListener
 import com.google.gson.Gson
 import net.minecraft.client.Minecraft
@@ -54,7 +53,6 @@ class DuckDueller {
         MinecraftForge.EVENT_BUS.register(Mouse)
         MinecraftForge.EVENT_BUS.register(LobbyMovement)
         MinecraftForge.EVENT_BUS.register(KeyBindings)
-        MinecraftForge.EVENT_BUS.register(StatsHud)
 
         swapBot(config?.bots?.get(config?.currentBot ?: 0) ?: Sumo())
     }

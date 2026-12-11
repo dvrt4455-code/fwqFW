@@ -13,11 +13,7 @@ object TimeUtils {
             timer.schedule(
                 object : TimerTask() {
                     override fun run() {
-                        try {
-                            function()
-                        } finally {
-                            timer.cancel() // one shot: let the timer's thread end now instead of lingering
-                        }
+                        function()
                     }
                 }, delay.toLong()
             )

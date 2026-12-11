@@ -17,7 +17,7 @@ interface Gap {
             Mouse.stopLeftAC()
             if (Inventory.setInvItem("gold")) {
                 ChatUtils.info("About to gap")
-                val r = RandomUtils.randomIntInRange(1750, 1850) // eating takes 1.6s
+                val r = RandomUtils.randomIntInRange(2100, 2200)
                 Mouse.rClick(r)
 
                 TimeUtils.setTimeout(fun () {
@@ -25,15 +25,15 @@ interface Gap {
 
                     TimeUtils.setTimeout(fun () {
                         Mouse.setRunningAway(false)
-                    }, RandomUtils.randomIntInRange(100, 200))
-                }, r + RandomUtils.randomIntInRange(80, 140))
+                    }, RandomUtils.randomIntInRange(200, 400))
+                }, r + RandomUtils.randomIntInRange(200, 300))
             }
         }
 
         val time = when (distance) {
-            in 0f..7f -> RandomUtils.randomIntInRange(1200, 1500)
-            in 7f..15f -> RandomUtils.randomIntInRange(900, 1300)
-            else -> RandomUtils.randomIntInRange(600, 900)
+            in 0f..7f -> RandomUtils.randomIntInRange(2200, 2600)
+            in 7f..15f -> RandomUtils.randomIntInRange(1700, 2200)
+            else -> RandomUtils.randomIntInRange(1400, 1700)
         }
         if (run && !facingAway) {
             Mouse.setUsingProjectile(false)

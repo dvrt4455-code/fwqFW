@@ -1,12 +1,6 @@
 package best.spaghetcodes.duckdueller.bot
 
 import best.spaghetcodes.duckdueller.DuckDueller
-import best.spaghetcodes.duckdueller.bot.features.ArrowDodge
-import best.spaghetcodes.duckdueller.bot.features.Adaptive
-import best.spaghetcodes.duckdueller.bot.features.LossReview
-import best.spaghetcodes.duckdueller.bot.features.OpponentModel
-import best.spaghetcodes.duckdueller.bot.features.Tactics
-import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.bot.player.*
 import best.spaghetcodes.duckdueller.core.KeyBindings
 import best.spaghetcodes.duckdueller.utils.*
@@ -24,10 +18,8 @@ import net.minecraft.client.multiplayer.ServerData
 import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.network.Packet
 import net.minecraft.network.play.server.S19PacketEntityStatus
-import net.minecraft.network.play.server.S12PacketEntityVelocity
 import net.minecraft.network.play.server.S3EPacketTeams
 import net.minecraft.network.play.server.S45PacketTitle
-import net.minecraft.network.play.server.S08PacketPlayerPosLook
 import net.minecraft.util.EnumChatFormatting
 import net.minecraftforge.client.event.ClientChatReceivedEvent
 import net.minecraftforge.event.entity.EntityJoinWorldEvent
@@ -160,43 +152,16 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (entity != null) {
                             if (entity.entityId == attackedID) {
                                 attackedID = -1
-                                if (mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
-                                    LossReview.swordHit()
-                                    val o = opponent
-                                    if (o != null && mc.thePlayer != null) Tactics.noteOurHitDistance(EntityUtils.getDistanceNoY(mc.thePlayer, o))
-                                }
-                                DebugLog.event("we hit them (held ${mc.thePlayer?.heldItem?.unlocalizedName})")
                                 onAttack()
                                 combo++
                                 opponentCombo = 0
                                 ticksSinceHit = 0
                             } else if (mc.thePlayer != null && entity.entityId == mc.thePlayer.entityId) {
-                                Tactics.noteHitTaken()
-                                safely("counter") { Tactics.onHurt() } // react on the exact tick we were hit
-                                LossReview.hitTaken()
-                                DebugLog.event("they hit us")
                                 onAttacked()
                                 combo = 0
                                 opponentCombo++
                             }
                         }
-                    }
-                }
-                is S08PacketPlayerPosLook -> { // the server moved us: in a fight that is a lag back. record what we were doing
-                    val p = mc.thePlayer
-                    if (p != null && StateManager.state == StateManager.States.PLAYING) {
-                        val gs = mc.gameSettings
-                        val keys = (if (gs.keyBindForward.isKeyDown) "W" else "-") + (if (gs.keyBindBack.isKeyDown) "S" else "-") +
-                            (if (gs.keyBindLeft.isKeyDown) "A" else "-") + (if (gs.keyBindRight.isKeyDown) "D" else "-") +
-                            (if (gs.keyBindJump.isKeyDown) "J" else "-") + (if (p.isSprinting) "s" else "-")
-                        DebugLog.event("LAGBACK by server: hurt=${p.hurtTime} sinceHit=${System.currentTimeMillis() - Tactics.lastHitTaken}ms " +
-                            "keys=$keys ground=${p.onGround} using=${p.isUsingItem} held=${p.heldItem?.unlocalizedName} " +
-                            "blocking=${Mouse.isBlocking()} rodAim=${Mouse.rodAiming} AC=${Mouse.leftACOn()}")
-                    }
-                }
-                is S12PacketEntityVelocity -> { // knockback on us: the only exact moment for a jump reset
-                    if (mc.thePlayer != null && packet.entityID == mc.thePlayer.entityId && StateManager.state == StateManager.States.PLAYING) {
-                        safely("jump reset") { Tactics.onSelfVelocity() }
                     }
                 }
                 is S3EPacketTeams -> { // use this for stat checking
@@ -229,16 +194,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
                                     val p = ChatUtils.removeFormatting(packet.message.unformattedText).split("won")[0].trim()
                                     if (unformatted.contains(mc.thePlayer.displayNameString.lowercase())) {
-                                        Session.recordWin()
-                                        LossReview.won()
-                                        safely("adaptive result") { Adaptive.matchResult(true) }
+                                        Session.wins++
                                         winner = mc.thePlayer.displayNameString
                                         loser = lastOpponentName
                                         iWon = true
                                     } else {
-                                        Session.recordLoss()
-                                        safely("loss review") { LossReview.lost(lastOpponentName) }
-                                        safely("adaptive result") { Adaptive.matchResult(false) }
+                                        Session.losses++
                                         ChatUtils.info("Adding $p to the list of players to dodge...")
                                         playersLost.add(p)
                                         winner = p
@@ -247,17 +208,6 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                     }
 
                                     ChatUtils.info(Session.getSession())
-
-                                    // the title is as good as the chat summary for knowing the match is over, and the
-                                    // chat message is sometimes missed: don't stay "in a match" because of that
-                                    if (StateManager.state == StateManager.States.PLAYING) {
-                                        StateManager.state = StateManager.States.GAME
-                                        StateManager.gameFull = false
-                                    }
-                                    if (!calledGameEnd) {
-                                        calledGameEnd = true
-                                        gameEnd()
-                                    }
 
                                     if (!iWon) {
                                         TimeUtils.setTimeout(this::joinGame, RandomUtils.randomIntInRange(1000, 2000))
@@ -332,68 +282,14 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     @SubscribeEvent
     fun onClientTick(ev: ClientTickEvent) {
-        // once per game tick. the event fires at the start AND the end of every tick, and everything below ran twice:
-        // every per-tick count (a strafer's run length, "standing still for 12 ticks"...) was double, so the rod
-        // prediction thought strafers turned half as often as they do. the start of the tick has the same
-        // information as the end of the last one, and keys pressed now act on this tick's movement
-        if (ev.phase != net.minecraftforge.fml.common.gameevent.TickEvent.Phase.START) return
         registerPacketListener()
         if (toggled) {
-            Mouse.rodPreAim = false // the rod gate turns it back on each tick while it is rodding
             onTick()
-            safely("strafe") { Combat.strafeTick() }
-            // none of the extras may ever take the rest of the tick (requeueing, state handling) down with them
-            safely("adaptive") { Adaptive.tick(mc.thePlayer, opponent) }
-            Tactics.opponentComboNow = opponentCombo
-            if (StateManager.state == StateManager.States.PLAYING && mc.thePlayer != null && mc.theWorld != null) {
-                safely("step jump") { Tactics.stepJumpTick() } // hop up one block ledges instead of running into them
-                opponent?.let {
-                    safely("opponent model") { OpponentModel.tick(mc.thePlayer, it) }
-                    // (the rod gate used to be the only caller: while backing off at low health it never ran, and the
-                    // bot stayed in "melee" mode, sword out and not rodding, from 10 blocks away)
-                    safely("walls") { Tactics.wallTick(mc.thePlayer) }
-                    safely("opening") { Tactics.openingTick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
-                    safely("zone") {
-                        val dz = EntityUtils.getDistanceNoY(mc.thePlayer, it)
-                        Tactics.updateMelee(dz)
-                        Tactics.engagementTick(dz)
-                    }
-                    safely("exchange tap") { Tactics.exchangeTapTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo) }
-                    safely("arrow dodge") { ArrowDodge.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
-                    safely("block hit") { Tactics.blockHitTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
-                    safely("loss review") { LossReview.tick(mc.thePlayer, it) }
-                    safely("debug log") { DebugLog.tick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo, opponentCombo) }
-                    safely("jump reset") { Tactics.jumpResetTick(mc.thePlayer, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
-                    safely("rod switch") { Tactics.rodSwitchTick(mc.thePlayer) }
-                    safely("jump hit") { Tactics.jumpHitTick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it), combo) }
-                    safely("disadvantage") { Tactics.disadvantageTick(mc.thePlayer, it, EntityUtils.getDistanceNoY(mc.thePlayer, it)) }
-                }
-            }
-
-            // the match is over but the bot still holds an opponent (the end of game message was missed): let go
-            if (StateManager.state != StateManager.States.PLAYING && opponent != null) {
-                staleTicks++
-                if (staleTicks > 40) {
-                    staleTicks = 0
-                    safely("stale reset") {
-                        resetVars()
-                        Movement.clearAll()
-                        Combat.stopRandomStrafe()
-                        Mouse.stopLeftAC()
-                        Mouse.stopTracking()
-                    }
-                }
-            } else {
-                staleTicks = 0
-            }
 
             if (StateManager.state != StateManager.States.PLAYING) {
                 ticksSinceGameStart++
                 if (ticksSinceGameStart / 20 > (DuckDueller.config?.rqNoGame ?: 30)) {
                     ticksSinceGameStart = 0
-                    // a stale "game is full" flag must not keep the bot out of the queue for ever
-                    StateManager.gameFull = false
-                    ChatUtils.info("Not in a game for a while, requeueing...")
                     joinGame()
                 }
             } else {
@@ -543,24 +439,6 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Private Methods
      ********/
 
-    private var staleTicks = 0
-    private val errorTimes = HashMap<String, Long>()
-
-    /**
-     * Runs a piece of bot logic and reports (at most every 5 seconds per piece) instead of throwing if it fails
-     */
-    private fun safely(where: String, block: () -> Unit) {
-        try {
-            block()
-        } catch (e: Throwable) {
-            val now = System.currentTimeMillis()
-            if (now - (errorTimes[where] ?: 0L) > 5000) {
-                errorTimes[where] = now
-                ChatUtils.error("Error in $where: ${e.javaClass.simpleName} ${e.message}")
-            }
-        }
-    }
-
     private fun resetVars() {
         playersSent.clear()
         playersQuit.clear()
@@ -571,14 +449,10 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         opponentCombo = 0
         ticksSinceHit = 0
         ticksSinceGameStart = 0
-        Tactics.reset()
     }
 
     private fun gameStart() {
         if (toggled()) {
-            Tactics.reset()
-            DebugLog.startGame()
-            LossReview.startMatch()
             if (DuckDueller.config?.sendStartMessage == true) {
                 TimeUtils.setTimeout(fun () {
                     ChatUtils.sendAsPlayer("/ac " + (DuckDueller.config?.startMessage ?: "glhf!"))
@@ -597,11 +471,8 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     private fun gameEnd() {
         if (toggled()) {
-            // whatever goes wrong while cleaning up, the requeue below must still happen
-            ChatUtils.info("Game over, requeueing...")
-            DebugLog.endGame()?.let { ChatUtils.info("Debug log saved: config/duckdueller-debug/$it") }
-            safely("game end") { onGameEnd() }
-            safely("reset") { resetVars() }
+            onGameEnd()
+            resetVars()
 
             if (DuckDueller.config?.sendAutoGG == true) {
                 TimeUtils.setTimeout(fun () {
@@ -786,10 +657,6 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun joinGame(second: Boolean = false) {
-        if (toggled() && (StateManager.state == StateManager.States.PLAYING || StateManager.gameFull)) {
-            // say why nothing happens, a silent skip looks exactly like a bot that forgot to requeue
-            ChatUtils.info("Requeue skipped (${if (StateManager.state == StateManager.States.PLAYING) "still marked as in a game" else "game marked full"})")
-        }
         if (toggled() && StateManager.state != StateManager.States.PLAYING && !StateManager.gameFull) {
             if (StateManager.state == StateManager.States.GAME) {
                 val paper = DuckDueller.config?.paperRequeue == true && Inventory.setInvItem("paper")
@@ -852,14 +719,10 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     class PacketReader(private val container: BotBase) : SimpleChannelInboundHandler<Packet<*>>(false) {
 
         override fun channelRead0(ctx: ChannelHandlerContext?, msg: Packet<*>?) {
-            // nothing of ours may run on the network thread: anything slow here (the debug log, locks) holds up
-            // every packet behind it, including the knockback and the anticheat's check packets that come with a
-            // hit, and the server then lags us back for answering late. pass it on first, look at it on the main
-            // thread (queued after the game's own handling of it)
-            ctx?.fireChannelRead(msg)
             if (msg != null) {
-                DuckDueller.mc.addScheduledTask { container.onPacket(msg) }
+                container.onPacket(msg)
             }
+            ctx?.fireChannelRead(msg)
         }
 
     }
