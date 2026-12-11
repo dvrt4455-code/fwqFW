@@ -75,7 +75,7 @@ interface Rod {
                                     if (StateManager.state == StateManager.States.PLAYING && (Tactics.gateSince != 0L || Tactics.passiveOn) &&
                                         !opponentInMelee() && mc_.thePlayer?.fishEntity == null) useRod()
                                 }
-                            }, 105)
+                            }, 170) // after the sword has been held long enough for the server to drop the hook
                             return@whenClickReady
                         }
                         // durability guard: a cast is only sent if, since the last cast, the rod has been switched away
