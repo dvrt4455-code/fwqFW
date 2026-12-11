@@ -100,7 +100,7 @@ object Adaptive {
         val casts = p["gN"]!!.sum()
         val hits = p["gS"]!!.sum()
         val rate = if (casts > 0) (hits * 100 / casts).toInt() else 0
-        return "${EnumChatFormatting.AQUA}Learning: $currentName - rod $rate% (${casts.toInt()} casts), ${styleNames[styleArm]}, range ${rodRanges[rangeArm]}"
+        return "${EnumChatFormatting.AQUA}Learning: $currentName - rod $rate% (${casts.toInt()} casts), ${styleNames[styleArm]}, range ${rodRanges[rangeArm]}${OpponentModel.label().let { if (it.isEmpty()) "" else " | opp: $it" }}"
     }
 
     /**

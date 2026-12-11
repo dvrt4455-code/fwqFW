@@ -131,6 +131,7 @@ object Tactics {
     }
 
     fun reset() {
+        OpponentModel.reset()
         dodgeUntil = 0L
         dodging = false
         forceJumpUntil = 0L

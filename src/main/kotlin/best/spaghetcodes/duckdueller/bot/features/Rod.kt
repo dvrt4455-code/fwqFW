@@ -169,12 +169,12 @@ interface Rod {
 
         val range = Adaptive.rodRange()
         // how eagerly it closes in: pressing W until it is at range, or stopping a bit earlier
-        val closeIn = if (Adaptive.rodPressure()) range else range + 0.5f
+        val closeIn = (if (Adaptive.rodPressure()) range else range + 0.5f) + OpponentModel.rangeBonus()
         Movement.stopBackward()
         if (distance > closeIn) {
             // not in rod range yet: walk up, but zig-zag on the way instead of running in a straight line
             Movement.startForward()
-            if (distance < closeIn + 10f) {
+            if (distance < closeIn + 10f && !OpponentModel.fleeing) {
                 Combat.startRandomStrafe(300, 800)
             } else {
                 Combat.stopRandomStrafe()
