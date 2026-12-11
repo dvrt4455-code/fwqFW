@@ -33,7 +33,7 @@ interface Rod {
             Inventory.setInvItem("rod")
             TimeUtils.setTimeout(fun () {
                 // the aim eases in smoothly, so wait until it has arrived before casting
-                waitForRodAim(seq, System.currentTimeMillis() + 450) {
+                waitForRodAim(seq, System.currentTimeMillis() + 600) {
                     val r = RandomUtils.randomIntInRange(100, 200)
                     Adaptive.rodCastStarted()
                     Mouse.rClick(r)
@@ -68,7 +68,7 @@ interface Rod {
 
     private fun waitForRodAim(seq: Int, deadline: Long, cast: () -> Unit) {
         if (seq != Adaptive.rodSeq) return
-        if (Mouse.aimError() < 3f || System.currentTimeMillis() >= deadline) {
+        if (Mouse.aimError() <= Mouse.rodTolerance() || System.currentTimeMillis() >= deadline) {
             cast()
         } else {
             TimeUtils.setTimeout(fun () {

@@ -42,6 +42,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     val lobbyMovement = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Randomize Opening Path",
+        description = "Randomly tap A or D now and then while running out of spawn, so the path isn't identical every game.",
+        category = "General",
+    )
+    val randomOpeningPath = true
+
+    @Property(
     type = PropertyType.SWITCH,
     name = "Disable Chat Messages",
     description = "When this is enabled, the bot will not send any chat messages.",
@@ -138,6 +146,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         maxF = 2f,
     )
     val lookRand = 0.3f
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Humanized Aim",
+        description = "Adds micro-jitter, slight overshoot on flicks, and uneven acceleration to the aim.",
+        category = "Combat",
+    )
+    val humanizedAim = true
 
     @Property(
         type = PropertyType.NUMBER,
