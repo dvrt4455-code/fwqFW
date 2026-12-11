@@ -59,7 +59,14 @@ interface Rod {
                         // a hook that is still out would be reeled in by this click (and cost durability), not cast
                         if (mc_.thePlayer?.fishEntity != null) {
                             flickRod(seq)
-                            TimeUtils.setTimeout(fun () { if (seq == Adaptive.rodSeq) { Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false } }, 150)
+                            // the hook is gone as soon as the flick starts: throw again right away instead of waiting for the next tick
+                            TimeUtils.setTimeout(fun () {
+                                if (seq == Adaptive.rodSeq) {
+                                    Adaptive.nextRodSeq(); Mouse.setUsingProjectile(false); Mouse.rodAiming = false
+                                    if (StateManager.state == StateManager.States.PLAYING && (Tactics.gateSince != 0L || Tactics.passiveOn) &&
+                                        !opponentInMelee() && mc_.thePlayer?.fishEntity == null) useRod()
+                                }
+                            }, 105)
                             return@whenClickReady
                         }
                         val r = RandomUtils.randomIntInRange(70, 90)

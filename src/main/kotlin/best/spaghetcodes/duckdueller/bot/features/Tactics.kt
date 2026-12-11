@@ -236,6 +236,8 @@ object Tactics {
      * bot keeps closing in but zig-zags with quick A/D changes and jumps, which makes it much harder to hit.
      * Returns true while it is in control, the caller should skip its normal logic then.
      */
+    @Volatile private var lastDodgeEnd = 0L
+
     fun dodgeTick(opponent: EntityPlayer, distance: Float): Boolean {
         val now = System.currentTimeMillis()
         val busy = Mouse.isUsingProjectile() || Mouse.rClickDown || Mouse.isUsingPotion()
@@ -243,7 +245,8 @@ object Tactics {
         val held = opponent.heldItem?.unlocalizedName?.lowercase() ?: ""
         // the "eating" flag is what other players send while they draw a bow
         if (!busy && held.contains("bow") && opponent.isEating && distance > 6f && distance < 45f) {
-            dodgeUntil = now + 700 // keep dodging while the arrow is still flying
+            // dodge in short bursts with a gap, so the rod can still go out at a bow user in between (a hit interrupts the draw)
+            if (now - lastDodgeEnd > 450) dodgeUntil = now + 450
         }
 
         // an arrow dodge only makes sense with room to spare: once they are close the bot has to fight (rod / sword)
@@ -252,6 +255,7 @@ object Tactics {
         if (busy || now >= dodgeUntil) {
             if (dodging) {
                 dodging = false
+                lastDodgeEnd = now
                 Combat.stopRandomStrafe()
             }
             return false
@@ -354,7 +358,7 @@ object Tactics {
         // a decision to rod or to fight sticks for a moment, otherwise a distance that hovers around a threshold
         // flips the bot between rod and sword every tick and nothing ever gets thrown. real changes of situation
         // (they are comboing us, we are comboing them, no rod) take effect right away.
-        val forced = !hasRod || now < meleeLockUntil || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
+        val forced = !hasRod || (now < meleeLockUntil && distance < 5.0f) || combo >= 2 || (opponentCombo >= 2 && distance < 5.5f) || inMelee
         var on = raw
         if (raw != wasGate && !inMelee && now - gateChangedAt < (if (forced) 250 else 600)) {
             on = wasGate
@@ -438,7 +442,8 @@ object Tactics {
         if (!hasRod) return off("no rod in hotbar")
         if (now < gateGiveUpUntil) return off("gave up for a moment")
         // fighting back after being hit: stay on the sword for a moment
-        if (now < meleeLockUntil) return off("fighting back")
+        // (only while they are actually close: a lock left over from a moment ago must not send the bot rushing in)
+        if (now < meleeLockUntil && distance < 5.0f) return off("fighting back")
         // right on top of them the rod can't be aimed, and the hook needs room: just fight
         updateMelee(distance)
         if (inMelee) return off("melee range, swinging")

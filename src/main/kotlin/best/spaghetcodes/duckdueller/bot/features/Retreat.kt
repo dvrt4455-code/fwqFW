@@ -47,8 +47,8 @@ interface Retreat : Rod, Gap {
             Tactics.PHASE_ROD -> {
                 if (Tactics.lastRodHit > Tactics.phaseStart) {
                     Tactics.setPhase(Tactics.PHASE_STRIKE) // got the rod hit, now the sword hit
-                } else if (now - Tactics.phaseStart > 3000) {
-                    Tactics.setPhase(Tactics.PHASE_STRIKE) // rod isn't connecting, just go for it
+                } else if (now - Tactics.phaseStart > 3000 && distance < 6f) {
+                    Tactics.setPhase(Tactics.PHASE_STRIKE) // rod isn't connecting and they are close, go for it
                 } else {
                     Mouse.stopLeftAC()
                     holdRodRange(distance)
@@ -65,7 +65,9 @@ interface Retreat : Rod, Gap {
                 }
             }
             Tactics.PHASE_STRIKE -> {
-                if (Tactics.lastSwordHit > Tactics.phaseStart || now - Tactics.phaseStart > 1500) {
+                if (distance > 7f) {
+                    Tactics.setPhase(Tactics.PHASE_ROD) // they got away, don't chase with the sword, rod them
+                } else if (Tactics.lastSwordHit > Tactics.phaseStart || now - Tactics.phaseStart > 1500) {
                     Tactics.setPhase(Tactics.PHASE_BACK)
                 } else {
                     Combat.stopRandomStrafe()
