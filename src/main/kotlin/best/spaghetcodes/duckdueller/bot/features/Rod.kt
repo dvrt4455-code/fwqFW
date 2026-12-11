@@ -55,7 +55,8 @@ interface Rod {
             val switchWait = if (alreadyRod) RandomUtils.randomIntInRange(0, 4) else RandomUtils.randomIntInRange(15, 30)
             TimeUtils.setTimeout(fun () {
                 // the aim is already swinging toward the target, cast as soon as it is close enough
-                waitForRodAim(seq, System.currentTimeMillis() + 100) {
+                // the aim is usually already there (pre-aimed while rodding), so this rarely waits
+                waitForRodAim(seq, System.currentTimeMillis() + 180) {
                     // the game ignores a use click for 200 ms after the last one
                     whenClickReady(seq) {
                         if (opponentInMelee()) {
@@ -269,7 +270,10 @@ interface Rod {
             Movement.stopBackward()
         }
 
-        if (!Tactics.gateActive(distance, combo, opponentCombo, hasRod)) {
+        val gateOn = Tactics.gateActive(distance, combo, opponentCombo, hasRod)
+        // while rodding, the aim follows the hook's solution all the time, so a cast never snaps the camera
+        Mouse.rodPreAim = gateOn && hasRod && rawDistance > Tactics.MELEE_EXIT
+        if (!gateOn) {
             if (Tactics.consumeGateReleased()) {
                 Combat.stopRandomStrafe()
                 Movement.clearLeftRight()
@@ -367,6 +371,7 @@ interface Rod {
                 return false
             }
             // the cast is going out / the hook is flying: hold the rod, strafe, don't run into them
+            Mouse.rodPreAim = true
             Mouse.startTracking()
             Mouse.stopLeftAC()
             Movement.stopForward()

@@ -78,7 +78,18 @@ object Mouse {
     private val stiffness = 20.0f // how hard the aim pulls toward the target (per second)
     private val accelTime = 12.0f // max acceleration as a multiple of max speed (per second)
     private val speedBoost = 2.4f // multiplier on the configured look speeds
-    private val rodSpeedBoost = 4.0f // rod aiming has to be quick
+    private val rodSpeedBoost = 2.2f // rod aim: quick, but at a speed a hand moves at (4x used to snap)
+
+    // set every tick by the rod gate while the bot is rodding: aim at the hook's solution all the time (pitched up
+    // for the arc, leading where they run) instead of at their body, so a cast never has to snap the camera up
+    @Volatile var rodPreAim = false
+    // the rod aim point is smoothed: a strafe flip or a jump in the lead moves it over a few ticks, not at once
+    private var rodSmYaw = 0f
+    private var rodSmPitch = 0f
+    private var rodSmValid = false
+    // how quick the hand is on the rod this moment, re-rolled every few hundred ms
+    private var rodHandMul = 1f
+    private var rodHandRollAt = 0L
 
     // ---- bow ----
     // when the current draw started and when the arrow is planned to leave (ms), 0 when not drawing
@@ -397,11 +408,23 @@ object Mouse {
             val opponent = DuckDueller.bot?.opponent()!!
             var rotations = EntityUtils.getRotations(player, opponent, false)
 
-            if (rodAiming && !_runningAway) {
+            if ((rodAiming || rodPreAim) && !_runningAway && !_usingPotion) {
                 val rodRotations = solveRodAim(player, opponent)
                 if (rodRotations != null) {
-                    rotations = rodRotations
+                    if (!rodSmValid) {
+                        // start from where we are looking, then ease toward the solution
+                        rodSmYaw = player.rotationYaw
+                        rodSmPitch = player.rotationPitch
+                        rodSmValid = true
+                    }
+                    rodSmYaw += MathHelper.wrapAngleTo180_float(rodRotations[0] - rodSmYaw) * 0.45f
+                    rodSmPitch += (rodRotations[1] - rodSmPitch) * 0.4f
+                    rotations = floatArrayOf(player.rotationYaw + MathHelper.wrapAngleTo180_float(rodSmYaw - player.rotationYaw), rodSmPitch)
+                } else {
+                    rodSmValid = false
                 }
+            } else {
+                rodSmValid = false
             } else if (_usingProjectile && !_usingPotion && !_runningAway &&
                 player.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
                 // bow: aim from the real arrow physics instead of the distance guesses in getRotations
@@ -475,11 +498,16 @@ object Mouse {
                     in 20f..30f -> 0.65f
                     else -> 0.45f
                 }
-                val boost = if (rodAiming) rodSpeedBoost else speedBoost
+                val nowR = System.currentTimeMillis()
+                if (nowR >= rodHandRollAt) {
+                    rodHandMul = RandomUtils.randomDoubleInRange(0.8, 1.15).toFloat()
+                    rodHandRollAt = nowR + RandomUtils.randomIntInRange(250, 600)
+                }
+                val boost = if (rodAiming) rodSpeedBoost * rodHandMul else speedBoost
 
                 // config values are degrees per tick, convert to degrees per second
                 maxSpeedH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor * 20f * boost
-                maxSpeedV = maxOf((DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor * 20f * boost, if (rodAiming) 600f else 250f)
+                maxSpeedV = maxOf((DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor * 20f * boost, if (rodAiming) 260f * rodHandMul else 250f)
                 hasTarget = true
             }
         } else {
@@ -520,7 +548,7 @@ object Mouse {
             smPitch = player.rotationPitch
             smValid = true
         }
-        val tau = if (rodAiming) 0.012f else 0.028f
+        val tau = if (rodAiming) 0.024f else 0.028f
         val a = 1f - exp(-dt / tau)
         smYaw += MathHelper.wrapAngleTo180_float(goalYaw - smYaw) * a
         smPitch += (goalPitch - smPitch) * a
