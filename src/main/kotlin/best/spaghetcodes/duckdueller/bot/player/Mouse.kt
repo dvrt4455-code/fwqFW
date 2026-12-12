@@ -129,6 +129,7 @@ object Mouse {
     }
 
     fun leftClick() {
+        if (DuckDueller.config?.autoClicker == false) return
         if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem) {
             DuckDueller.mc.thePlayer.swingItem()
             best.spaghetcodes.duckdueller.bot.HumanCheck.click()
@@ -232,7 +233,8 @@ object Mouse {
 
             if (leftClickDur > 0) {
                 leftClickDur--
-            } else {
+            } else if (DuckDueller.config?.autoClicker != false) {
+                // (with the auto clicker off, leave the attack key alone so your own clicks aren't cut off)
                 KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, false)
             }
         }
@@ -249,11 +251,7 @@ object Mouse {
                 hasRodTarget = false
                 rodSmValid = false
             }
-            // sword aim switch: with it off, the camera is left alone in sword fights (rod / bow / running / pots still aim)
-            val swordFight = !_usingProjectile && !_usingPotion && !_runningAway && !rodMode
-            if (swordFight && DuckDueller.config?.swordTracking == false) {
-                aimError = 0f
-            } else if (!rodMode && rotations != null) {
+            if (!rodMode && rotations != null) {
                 if (_runningAway) {
                     if (runningRotations == null) {
                         runningRotations = rotations
