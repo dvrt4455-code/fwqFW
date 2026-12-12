@@ -28,7 +28,7 @@ interface Rod {
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
                     Mouse.rodAiming = false
-                    // long range: ease back down to their body instead of snapping (no effect up close)
+                    // ease back down to their body instead of snapping
                     Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
                 }, RandomUtils.randomIntInRange(30, 70))
                 TimeUtils.setTimeout(fun () {

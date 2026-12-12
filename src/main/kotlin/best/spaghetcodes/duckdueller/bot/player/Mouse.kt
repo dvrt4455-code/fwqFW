@@ -33,12 +33,11 @@ object Mouse {
     @Volatile var aimError = 0f
     @Volatile var rodAiming = false
 
-    // ---- long range rods (7.5+ blocks): same aim point, same top speed, same cast timing as the original, but not
+    // ---- rods (any distance): same aim point, same top speed, same cast timing as the original, but not
     // snappy. the original jumps the camera a fixed amount twice a tick (a constant-speed jump up to the lead point,
     // then a jump back down after the cast). here: one step per game tick that starts gently, gets smaller as it
     // arrives, and is spread smoothly over the rendered frames; after the cast it eases back down to their body
     @Volatile var rodSettleUntil = 0L
-    private var rodFar = false
     private var rodLastTick = -1
     private var lastStepYaw = 0f
     private var lastStepPitch = 0f
@@ -253,9 +252,7 @@ object Mouse {
 
                 aimError = kotlin.math.sqrt((dyaw * dyaw + dpitch * dpitch).toDouble()).toFloat()
 
-                val rodDist = EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)
-                if (rodAiming && rodLastTick == -1) rodFar = rodDist >= 7.5f
-                val rodSmooth = rodFar && (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion
+                val rodSmooth = (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion
 
                 val maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
                 val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
@@ -268,7 +265,6 @@ object Mouse {
                 rodLastTick = -1
                 lastStepYaw = 0f
                 lastStepPitch = 0f
-                if (!rodAiming) rodFar = false
 
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
