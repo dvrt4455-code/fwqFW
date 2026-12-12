@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot.bots
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.BotBase
 import best.spaghetcodes.duckdueller.bot.features.Bow
+import best.spaghetcodes.duckdueller.bot.features.BowBrain
 import best.spaghetcodes.duckdueller.bot.features.MeleeBrain
 import best.spaghetcodes.duckdueller.bot.features.MovePriority
 import best.spaghetcodes.duckdueller.bot.features.Rod
@@ -35,6 +36,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
     override fun onGameStart() {
         MeleeBrain.newMatch()
+        BowBrain.newMatch()
+        nextBowAt = 0L
         steppingBack = false
         Movement.startSprinting()
         Movement.startForward()
@@ -55,6 +58,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
     var tapping = false
     private var steppingBack = false
+    private var nextBowAt = 0L
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -199,11 +203,15 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 Movement.singleJump(RandomUtils.randomIntInRange(100, 150))
             }
 
-            if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
-                if (distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows) {
+            // bow: the original's cases, plus running away / low hp out of sword range / bow duel (BowBrain)
+            val canShoot = distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
+            val bowNow = canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
+            if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+                if (canShoot) {
                     clear = true
                     useBow(distance, fun () {
                         shotsFired++
+                        nextBowAt = System.currentTimeMillis() + RandomUtils.randomIntInRange(150, 650)
                     })
                 } else {
                     clear = false
@@ -252,6 +260,15 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     -1 -> movePriority[0] += 1
                     1 -> movePriority[1] += 1
                     else -> clear = true
+                }
+            }
+
+            // arrows: dodge one that's going to hit, and juke around when they let go of a draw (BowBrain)
+            if (distance > 4) {
+                val cur = if (Movement.left()) -1 else if (Movement.right()) 1 else 0
+                when (BowBrain.dodge(mc.thePlayer, opponent()!!, cur)) {
+                    -1 -> { clear = false; randomStrafe = false; movePriority[0] += 10 }
+                    1 -> { clear = false; randomStrafe = false; movePriority[1] += 10 }
                 }
             }
 
