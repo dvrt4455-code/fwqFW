@@ -5,7 +5,6 @@ import best.spaghetcodes.duckdueller.utils.EntityUtils
 import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.settings.KeyBinding
-import net.minecraft.util.MathHelper
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent
 import net.minecraftforge.fml.common.gameevent.TickEvent
 import kotlin.math.abs
@@ -29,76 +28,15 @@ object Mouse {
 
     private var splashAim = 0.0
 
-    // how far (degrees) the camera still is from where it wants to look, updated every tick
+    // how far (degrees) the camera still is from where it wants to look (debug log)
     @Volatile var aimError = 0f
 
-    // ---- rod: same aim point, same speed and same timing as the original, but not snappy. the original jumps the
-    // camera a fixed amount twice per tick (constant speed, then a flick back down after the cast). with the rod out
-    // (and for a moment after the cast) it now works out one step per game tick, eased (big while far, smaller as it
-    // arrives, no sudden full-speed start), and that step is spread smoothly over the rendered frames of the tick
+    // long range rods (7.5+ blocks): the original stepped at full speed right up to the lead point and then snapped
+    // back down after the cast. there the steps now slow down as they arrive (ease out), and after the cast the camera
+    // eases back to their body over 200-300ms. everything else is the original aim, unchanged
     @Volatile var rodAiming = false
     @Volatile var rodSettleUntil = 0L
-    private var rodLastTick = -1
-    private var lastStepYaw = 0f
-    private var lastStepPitch = 0f
-    @Volatile private var pendingYaw = 0f
-    @Volatile private var pendingPitch = 0f
-    private var lastFrameNs = 0L
-
-    private fun flushPending() {
-        val p = DuckDueller.mc.thePlayer ?: return
-        if (pendingYaw != 0f || pendingPitch != 0f) {
-            p.rotationYaw += pendingYaw
-            p.rotationPitch = (p.rotationPitch + pendingPitch).coerceIn(-90f, 90f)
-            pendingYaw = 0f
-            pendingPitch = 0f
-        }
-    }
-
-    /** spreads the tick's rod step over the frames (about 50ms), so it glides instead of jumping */
-    @SubscribeEvent
-    fun onRender(ev: TickEvent.RenderTickEvent) {
-        if (ev.phase != TickEvent.Phase.START) return
-        val now = System.nanoTime()
-        val dt = (now - lastFrameNs) / 1_000_000_000.0f
-        lastFrameNs = now
-        val p = DuckDueller.mc.thePlayer ?: return
-        if (pendingYaw == 0f && pendingPitch == 0f) return
-        if (dt <= 0f || dt > 0.1f) return
-        val f = (dt / 0.045f).coerceIn(0f, 1f)
-        val sy = pendingYaw * f
-        val sp = pendingPitch * f
-        // setAngles is what real mouse movement uses (units of 0.15 degrees)
-        p.setAngles(sy / 0.15f, -sp / 0.15f)
-        pendingYaw -= sy
-        pendingPitch -= sp
-        if (abs(pendingYaw) < 0.01f) pendingYaw = 0f
-        if (abs(pendingPitch) < 0.01f) pendingPitch = 0f
-    }
-
-    /** one eased rod step per game tick; total speed matches the original (which stepped twice per tick) */
-    private fun rodStep(rotations: FloatArray, maxRotH: Float, maxRotV: Float) {
-        val player = DuckDueller.mc.thePlayer
-        if (player.ticksExisted == rodLastTick) return
-        rodLastTick = player.ticksExisted
-        flushPending()
-        val noise = ((DuckDueller.config?.lookRand ?: 0).toDouble() * 0.3)
-        val ey = MathHelper.wrapAngleTo180_float(rotations[0] - player.rotationYaw)
-        val ep = rotations[1] - player.rotationPitch
-        aimError = kotlin.math.sqrt((ey * ey + ep * ep).toDouble()).toFloat()
-        val capH = maxRotH * 2f
-        val capV = maxRotV * 2f
-        // ease out: a random 60-80% of what's left, ease in: at most +60% of the cap faster than last tick
-        val ease = RandomUtils.randomDoubleInRange(0.6, 0.8).toFloat()
-        var sy = (ey * ease + RandomUtils.randomDoubleInRange(-noise, noise).toFloat()).coerceIn(-capH, capH)
-        var sp = (ep * ease * RandomUtils.randomDoubleInRange(0.85, 1.0).toFloat() + RandomUtils.randomDoubleInRange(-noise, noise).toFloat()).coerceIn(-capV, capV)
-        if (abs(sy) > abs(lastStepYaw) + capH * 0.6f) sy = kotlin.math.sign(sy) * (abs(lastStepYaw) + capH * 0.6f)
-        if (abs(sp) > abs(lastStepPitch) + capV * 0.6f) sp = kotlin.math.sign(sp) * (abs(lastStepPitch) + capV * 0.6f)
-        lastStepYaw = sy
-        lastStepPitch = sp
-        pendingYaw = sy
-        pendingPitch = sp
-    }
+    private var rodFar = false
 
     fun leftClick() {
         if (DuckDueller.config?.autoClicker == false) return
@@ -243,17 +181,25 @@ object Mouse {
                     else -> 0.2f
                 }
 
-                val maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
-                val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
-
-                if ((rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion) {
-                    rodStep(rotations, maxRotH, maxRotV)
-                    return
-                }
-                flushPending()
-                lastStepYaw = 0f
-                lastStepPitch = 0f
+                var maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
+                var maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
                 aimError = kotlin.math.sqrt((dyaw * dyaw + dpitch * dpitch).toDouble()).toFloat()
+
+                val dist = EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)
+                if (rodAiming) rodFar = dist >= 7.5f
+                if (rodFar && (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion) {
+                    // ease out: a random 55-75% of what's left (never faster than the original), less jitter
+                    val ease = RandomUtils.randomDoubleInRange(0.55, 0.75).toFloat()
+                    dyaw = (rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) * ease + RandomUtils.randomDoubleInRange(-lookRand * 0.3, lookRand * 0.3).toFloat()
+                    dpitch = (rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) * ease * RandomUtils.randomDoubleInRange(0.8, 1.0).toFloat()
+                    if (!rodAiming) {
+                        // coming back down after the cast: a bit slower than the original
+                        maxRotH *= 0.7f
+                        maxRotV *= 0.6f
+                    }
+                } else if (!rodAiming) {
+                    rodFar = false
+                }
 
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
