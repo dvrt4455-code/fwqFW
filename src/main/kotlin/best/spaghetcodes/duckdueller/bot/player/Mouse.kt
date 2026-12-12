@@ -65,7 +65,7 @@ object Mouse {
         val p = DuckDueller.mc.thePlayer ?: return
         if (pendingYaw == 0f && pendingPitch == 0f) return
         if (dt <= 0f || dt > 0.1f) return
-        val f = (dt / 0.045f).coerceIn(0f, 1f)
+        val f = (dt / 0.035f).coerceIn(0f, 1f)
         val sy = pendingYaw * f
         val sp = pendingPitch * f
         // setAngles is what real mouse movement uses (units of 0.15 degrees)
@@ -85,20 +85,21 @@ object Mouse {
         val ey = MathHelper.wrapAngleTo180_float(rotations[0] - player.rotationYaw)
         val ep = rotations[1] - player.rotationPitch
         aimError = kotlin.math.sqrt((ey * ey + ep * ep).toDouble()).toFloat()
-        var capH = maxRotH * 2f
-        var capV = maxRotV * 2f
+        // a bit above the original's top speed, so the gentler start/finish still gets there in time
+        var capH = maxRotH * 2.3f
+        var capV = maxRotV * 2.3f
         if (!rodAiming) {
             // coming back down after the cast: a bit slower
-            capH *= 0.7f
-            capV *= 0.6f
+            capH *= 0.85f
+            capV *= 0.8f
         }
         val noise = lookRand * 0.3
-        // ease out: a random 60-80% of what's left; ease in: at most half the top speed faster than last tick
-        val ease = RandomUtils.randomDoubleInRange(0.6, 0.8).toFloat()
+        // ease out: a random 80-92% of what's left; ease in: at most 80% of the top speed faster than last tick
+        val ease = RandomUtils.randomDoubleInRange(0.8, 0.92).toFloat()
         var sy = (ey * ease + RandomUtils.randomDoubleInRange(-noise, noise).toFloat()).coerceIn(-capH, capH)
-        var sp = (ep * ease * RandomUtils.randomDoubleInRange(0.85, 1.0).toFloat() + RandomUtils.randomDoubleInRange(-noise, noise).toFloat()).coerceIn(-capV, capV)
-        val limH = abs(lastStepYaw) + capH * 0.5f
-        val limV = abs(lastStepPitch) + capV * 0.5f
+        var sp = (ep * ease * RandomUtils.randomDoubleInRange(0.93, 1.0).toFloat() + RandomUtils.randomDoubleInRange(-noise, noise).toFloat()).coerceIn(-capV, capV)
+        val limH = abs(lastStepYaw) + capH * 0.8f
+        val limV = abs(lastStepPitch) + capV * 0.8f
         if (abs(sy) > limH) sy = kotlin.math.sign(sy) * limH
         if (abs(sp) > limV) sp = kotlin.math.sign(sp) * limV
         lastStepYaw = sy
