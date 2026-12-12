@@ -28,6 +28,8 @@ interface Rod {
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
                     Mouse.rodAiming = false
+                    // long range: ease back down to their body instead of snapping (no effect up close)
+                    Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
                 }, RandomUtils.randomIntInRange(30, 70))
                 TimeUtils.setTimeout(fun () {
                     if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
