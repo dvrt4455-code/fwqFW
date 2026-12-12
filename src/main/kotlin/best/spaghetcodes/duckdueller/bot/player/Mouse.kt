@@ -28,15 +28,9 @@ object Mouse {
 
     private var splashAim = 0.0
 
-    // how far (degrees) the camera still is from where it wants to look (debug log)
+    // debug log only (no effect on play): how far the camera is from its target, and whether a rod is being aimed
     @Volatile var aimError = 0f
-
-    // long range rods (7.5+ blocks): the original stepped at full speed right up to the lead point and then snapped
-    // back down after the cast. there the steps now slow down as they arrive (ease out), and after the cast the camera
-    // eases back to their body over 200-300ms. everything else is the original aim, unchanged
     @Volatile var rodAiming = false
-    @Volatile var rodSettleUntil = 0L
-    private var rodFar = false
 
     fun leftClick() {
         if (DuckDueller.config?.autoClicker == false) return
@@ -181,25 +175,10 @@ object Mouse {
                     else -> 0.2f
                 }
 
-                var maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
-                var maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
                 aimError = kotlin.math.sqrt((dyaw * dyaw + dpitch * dpitch).toDouble()).toFloat()
 
-                val dist = EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)
-                if (rodAiming) rodFar = dist >= 7.5f
-                if (rodFar && (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion) {
-                    // ease out: a random 55-75% of what's left (never faster than the original), less jitter
-                    val ease = RandomUtils.randomDoubleInRange(0.55, 0.75).toFloat()
-                    dyaw = (rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) * ease + RandomUtils.randomDoubleInRange(-lookRand * 0.3, lookRand * 0.3).toFloat()
-                    dpitch = (rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) * ease * RandomUtils.randomDoubleInRange(0.8, 1.0).toFloat()
-                    if (!rodAiming) {
-                        // coming back down after the cast: a bit slower than the original
-                        maxRotH *= 0.7f
-                        maxRotV *= 0.6f
-                    }
-                } else if (!rodAiming) {
-                    rodFar = false
-                }
+                val maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
+                val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
 
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {

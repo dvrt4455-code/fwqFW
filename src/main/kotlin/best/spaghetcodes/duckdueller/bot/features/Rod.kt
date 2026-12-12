@@ -22,22 +22,12 @@ interface Rod {
             Inventory.setInvItem("rod")
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () {
-                // only cast if the rod is still in hand (if the bot already went back to the sword, a right click
-                // would just block)
-                val held = mc_.thePlayer?.heldItem
-                if (held == null || !held.unlocalizedName.lowercase().contains("rod")) {
-                    Mouse.setUsingProjectile(false)
-                    Mouse.rodAiming = false
-                    return
-                }
                 HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
                 val r = RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
                     Mouse.rodAiming = false
-                    // come back down to their body smoothly (no flick down)
-                    Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
                 }, RandomUtils.randomIntInRange(30, 70))
                 TimeUtils.setTimeout(fun () {
                     if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
