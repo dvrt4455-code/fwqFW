@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot.bots
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.BotBase
 import best.spaghetcodes.duckdueller.bot.features.Bow
+import best.spaghetcodes.duckdueller.bot.features.MeleeBrain
 import best.spaghetcodes.duckdueller.bot.features.MovePriority
 import best.spaghetcodes.duckdueller.bot.features.Rod
 import best.spaghetcodes.duckdueller.bot.player.Combat
@@ -33,6 +34,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     var maxArrows = 5
 
     override fun onGameStart() {
+        MeleeBrain.newMatch()
+        steppingBack = false
         Movement.startSprinting()
         Movement.startForward()
         TimeUtils.setTimeout(Movement::startJumping, RandomUtils.randomIntInRange(400, 1200))
@@ -51,6 +54,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     }
 
     var tapping = false
+    private var steppingBack = false
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -58,22 +62,40 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             if (mc.thePlayer != null && mc.thePlayer.heldItem != null) {
                 val n = mc.thePlayer.heldItem.unlocalizedName.lowercase()
                 if (n.contains("rod")) { // wait after hitting with the rod
-                    Combat.wTap(300)
+                    val t = RandomUtils.randomIntInRange(230, 340)
+                    Combat.wTap(t)
                     tapping = true
                     combo--
                     TimeUtils.setTimeout(fun () {
                         tapping = false
-                    }, 300)
+                    }, t)
                 } else if (n.contains("sword")) {
-                    Mouse.rClick(RandomUtils.randomIntInRange(80, 100)) // otherwise just blockhit
+                    // blockhit, but not every single hit and not always the same length
+                    if (RandomUtils.randomDoubleInRange(0.0, 1.0) < MeleeBrain.blockhitChance) {
+                        Mouse.rClick(RandomUtils.randomIntInRange(65, 120))
+                    }
                 }
             }
         } else {
-            Combat.wTap(100)
-            tapping = true
-            TimeUtils.setTimeout(fun () {
-                tapping = false
-            }, 100)
+            // w-tap most hits (length varies), sometimes a quick s-tap instead, sometimes neither
+            val r = RandomUtils.randomDoubleInRange(0.0, 1.0)
+            if (r < MeleeBrain.wTapChance) {
+                val t = RandomUtils.randomIntInRange(65, 150)
+                Combat.wTap(t)
+                tapping = true
+                TimeUtils.setTimeout(fun () {
+                    tapping = false
+                }, t)
+            } else if (r < MeleeBrain.wTapChance + 0.08) {
+                val t = RandomUtils.randomIntInRange(50, 90)
+                Movement.stopForward()
+                Combat.sTap(t)
+                tapping = true
+                TimeUtils.setTimeout(fun () {
+                    tapping = false
+                    Movement.startForward()
+                }, t + RandomUtils.randomIntInRange(10, 40))
+            }
         }
         if (combo >= 3) {
             Movement.clearLeftRight()
@@ -82,8 +104,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
     override fun onTick() {
         var needJump = false
+        val lowGround = if (mc.thePlayer != null && opponent() != null) {
+            MeleeBrain.lowGround(mc.thePlayer, opponent()!!, EntityUtils.getDistanceNoY(mc.thePlayer, opponent()))
+        } else 0
         if (mc.thePlayer != null) {
-            if (WorldUtils.blockInFront(mc.thePlayer, 2f, 0.5f) != Blocks.air && mc.thePlayer.onGround) {
+            // (we're the one below and they're close: stay on the low ground, don't hop up onto their level)
+            if (WorldUtils.blockInFront(mc.thePlayer, 2f, 0.5f) != Blocks.air && mc.thePlayer.onGround && lowGround != 3) {
                 needJump = true
                 Movement.singleJump(RandomUtils.randomIntInRange(150, 250))
             }
@@ -133,7 +159,23 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             var clear = false
             var randomStrafe = false
 
-            if (distance < 1 || (distance < 2.7 && combo >= 1)) {
+            // low ground: on the high ground up close, either step back so they have to climb to us, or drop
+            // down onto them with a jump (falling hits crit)
+            if (lowGround == 2) {
+                Movement.stopForward()
+                Movement.startBackward()
+                steppingBack = true
+            } else if (steppingBack) {
+                Movement.stopBackward()
+                steppingBack = false
+            }
+            if (lowGround == 1 && MeleeBrain.shouldDropJump(distance)) {
+                Movement.singleJump(RandomUtils.randomIntInRange(90, 160))
+            }
+
+            if (lowGround == 2) {
+                // stepping back (above)
+            } else if (distance < 1 || (distance < MeleeBrain.comboStopDist && combo >= 1)) {
                 Movement.stopForward()
             } else {
                 if (!tapping) {
@@ -190,17 +232,26 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                             }
                         } else {
                             if (distance < 8) {
-                                val rotations = EntityUtils.getRotations(opponent()!!, mc.thePlayer, false)
-                                if (rotations != null) {
-                                    if (rotations[0] < 0) {
-                                        movePriority[1] += 5
-                                    } else {
-                                        movePriority[0] += 5
-                                    }
+                                // away from their aim, but committed for a while, reacting late (and not always),
+                                // with the odd pause / fake (see MeleeBrain)
+                                val side = MeleeBrain.strafe(mc.thePlayer, MeleeBrain.awayFromTheirAim(mc.thePlayer, opponent()!!), true)
+                                when (side) {
+                                    -1 -> movePriority[0] += 5
+                                    1 -> movePriority[1] += 5
+                                    else -> clear = true
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            // nothing preferred: the original pressed a random A/D every tick (jitter). hold planned steps instead
+            if (!clear && !randomStrafe && movePriority[0] == movePriority[1]) {
+                when (MeleeBrain.strafe(mc.thePlayer, 0, distance < 8)) {
+                    -1 -> movePriority[0] += 1
+                    1 -> movePriority[1] += 1
+                    else -> clear = true
                 }
             }
 

@@ -62,16 +62,25 @@ object Combat {
 
     private fun randomStrafeFunc() {
         if (randomStrafe) {
+            // mostly swap sides, but sometimes keep going, and now and then a short stop, so it isn't a metronome
+            val r = RandomUtils.randomDoubleInRange(0.0, 1.0)
+            var next = RandomUtils.randomIntInRange((randomStrafeMin * 0.6).toInt(), randomStrafeMax)
             if (!(Movement.left() || Movement.right())) {
                 if (RandomUtils.randomBool()) {
                     Movement.startLeft()
                 } else {
                     Movement.startRight()
                 }
+            } else if (r < 0.1) {
+                Movement.clearLeftRight()
+                next = RandomUtils.randomIntInRange(120, 300)
+            } else if (r < 0.3) {
+                // keep going this way a bit longer
+                next = (next * 0.6).toInt()
             } else {
                 Movement.swapLeftRight()
             }
-            TimeUtils.setTimeout(this::randomStrafeFunc, RandomUtils.randomIntInRange(randomStrafeMin, randomStrafeMax))
+            TimeUtils.setTimeout(this::randomStrafeFunc, next)
         }
     }
 
